@@ -1,0 +1,116 @@
+use std::path::PathBuf;
+use std::process::Stdio;
+
+use async_trait::async_trait;
+use tokio::process::Command;
+
+use super::command::{ContainerAction, PodmanCommand};
+use super::models::{ContainerSummary, ImageSummary, SystemInfo, VolumeSummary};
+use super::{PodmanBackend, PodmanError};
+
+pub struct CliBackend {
+    binary: PathBuf,
+}
+
+/// Localiza el binario de podman.
+fn find_binary() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let default = PathBuf::from(r"C:\Program Files\RedHat\Podman\podman.exe");
+        if default.exists() {
+            return default;
+        }
+    }
+    PathBuf::from("podman")
+}
+
+/// Crea un `Command` sin shell y, en Windows, sin ventana de consola.
+pub fn build_command(binary: &PathBuf, cmd: &PodmanCommand) -> Command {
+    let mut c = Command::new(binary);
+    c.args(&cmd.args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    c
+}
+
+impl CliBackend {
+    pub fn new() -> Self {
+        Self { binary: find_binary() }
+    }
+
+    pub fn binary(&self) -> &PathBuf {
+        &self.binary
+    }
+
+    async fn run(&self, cmd: &PodmanCommand) -> Result<String, PodmanError> {
+        let out = build_command(&self.binary, cmd).output().await.map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                PodmanError::NotFound
+            } else {
+                PodmanError::Unavailable(e.to_string())
+            }
+        })?;
+        if out.status.success() {
+            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Err(PodmanError::CommandFailed(err))
+        }
+    }
+
+    async fn run_json<T: serde::de::DeserializeOwned>(&self, args: &[&str]) -> Result<T, PodmanError> {
+        let out = self.run(&PodmanCommand::new(args.iter().copied())).await?;
+        let trimmed = out.trim();
+        let text = if trimmed.is_empty() { "[]" } else { trimmed };
+        serde_json::from_str(text).map_err(|e| PodmanError::Parse(e.to_string()))
+    }
+}
+
+impl Default for CliBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[async_trait]
+impl PodmanBackend for CliBackend {
+    async fn system_info(&self) -> Result<SystemInfo, PodmanError> {
+        let out = self
+            .run(&PodmanCommand::new(["version", "--format", "{{.Client.Version}}"]))
+            .await?;
+        // Comprueba además que el servicio/máquina responde.
+        self.run(&PodmanCommand::new(["info", "--format", "{{.Version.Version}}"]))
+            .await
+            .map_err(|e| match e {
+                PodmanError::CommandFailed(m) => PodmanError::Unavailable(m),
+                other => other,
+            })?;
+        Ok(SystemInfo { version: out.trim().to_string() })
+    }
+
+    async fn list_containers(&self, all: bool) -> Result<Vec<ContainerSummary>, PodmanError> {
+        if all {
+            self.run_json(&["ps", "-a", "--format", "json"]).await
+        } else {
+            self.run_json(&["ps", "--format", "json"]).await
+        }
+    }
+
+    async fn container_action(&self, id: &str, action: ContainerAction) -> Result<(), PodmanError> {
+        self.run(&action.command(id)).await.map(|_| ())
+    }
+
+    async fn list_images(&self) -> Result<Vec<ImageSummary>, PodmanError> {
+        self.run_json(&["images", "--format", "json"]).await
+    }
+
+    async fn list_volumes(&self) -> Result<Vec<VolumeSummary>, PodmanError> {
+        self.run_json(&["volume", "ls", "--format", "json"]).await
+    }
+}
