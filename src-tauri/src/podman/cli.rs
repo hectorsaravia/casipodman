@@ -4,8 +4,8 @@ use std::process::Stdio;
 use async_trait::async_trait;
 use tokio::process::Command;
 
-use super::command::{ContainerAction, PodmanCommand};
-use super::models::{ContainerSummary, ImageSummary, SystemInfo, VolumeSummary};
+use super::command::{search_command, ContainerAction, PodmanCommand};
+use super::models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
 use super::{PodmanBackend, PodmanError};
 
 pub struct CliBackend {
@@ -65,7 +65,11 @@ impl CliBackend {
     }
 
     async fn run_json<T: serde::de::DeserializeOwned>(&self, args: &[&str]) -> Result<T, PodmanError> {
-        let out = self.run(&PodmanCommand::new(args.iter().copied())).await?;
+        self.run_cmd_json(&PodmanCommand::new(args.iter().copied())).await
+    }
+
+    async fn run_cmd_json<T: serde::de::DeserializeOwned>(&self, cmd: &PodmanCommand) -> Result<T, PodmanError> {
+        let out = self.run(cmd).await?;
         let trimmed = out.trim();
         let text = if trimmed.is_empty() { "[]" } else { trimmed };
         serde_json::from_str(text).map_err(|e| PodmanError::Parse(e.to_string()))
@@ -112,5 +116,9 @@ impl PodmanBackend for CliBackend {
 
     async fn list_volumes(&self) -> Result<Vec<VolumeSummary>, PodmanError> {
         self.run_json(&["volume", "ls", "--format", "json"]).await
+    }
+
+    async fn search(&self, term: &str) -> Result<Vec<SearchResult>, PodmanError> {
+        self.run_cmd_json(&search_command(term)).await
     }
 }

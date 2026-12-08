@@ -8,8 +8,8 @@ use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
 use crate::podman::cli::{build_command, CliBackend};
-use crate::podman::command::{logs_command, ContainerAction};
-use crate::podman::models::{ContainerSummary, ImageSummary, SystemInfo, VolumeSummary};
+use crate::podman::command::{logs_command, search_command, ContainerAction};
+use crate::podman::models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
 use crate::podman::{PodmanBackend, PodmanError};
 
 pub struct AppState {
@@ -48,12 +48,18 @@ pub async fn list_volumes(state: State<'_, AppState>) -> Result<Vec<VolumeSummar
     state.backend.list_volumes().await
 }
 
+#[tauri::command]
+pub async fn search_images(state: State<'_, AppState>, term: String) -> Result<Vec<SearchResult>, PodmanError> {
+    state.backend.search(&term).await
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PreviewKind {
     Container { action: ContainerAction },
     Logs { follow: bool },
     StartMachine,
+    Search,
 }
 
 /// Devuelve el comando CLI equivalente (para copiar). Misma construcción que la ejecución real.
@@ -64,6 +70,7 @@ pub fn preview_command(kind: PreviewKind, target: Option<String>) -> String {
         PreviewKind::Container { action } => action.command(&t).to_display_string(),
         PreviewKind::Logs { follow } => logs_command(&t, follow, 500).to_display_string(),
         PreviewKind::StartMachine => "podman machine start".to_string(),
+        PreviewKind::Search => search_command(&t).to_display_string(),
     }
 }
 

@@ -29,6 +29,14 @@ export interface VolumeSummary {
   CreatedAt: string;
 }
 
+export interface SearchResult {
+  Index: string;
+  Name: string;
+  Description: string;
+  Stars: number;
+  Official: string;
+}
+
 export interface SystemInfo {
   version: string;
 }
@@ -38,4 +46,5 @@ export type ContainerAction = "start" | "stop" | "restart" | "rm";
 export type PreviewKind =
   | { kind: "container"; action: ContainerAction }
   | { kind: "logs"; follow: boolean }
-  | { kind: "start_machine" };
+  | { kind: "start_machine" }
+  | { kind: "search" };

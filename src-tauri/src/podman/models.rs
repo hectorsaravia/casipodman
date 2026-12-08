@@ -57,6 +57,22 @@ pub struct VolumeSummary {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "PascalCase")]
+pub struct SearchResult {
+    #[serde(default)]
+    pub index: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub stars: i64,
+    /// podman devuelve "[OK]" o "".
+    #[serde(default)]
+    pub official: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SystemInfo {
     pub version: String,
@@ -81,5 +97,15 @@ mod tests {
         assert_eq!(i[0].size, 5);
         let v: Vec<VolumeSummary> = serde_json::from_str(r#"[{"Name":"v","Driver":"local","Mountpoint":"/x","CreatedAt":"t"}]"#).unwrap();
         assert_eq!(v[0].name, "v");
+    }
+
+    #[test]
+    fn parses_search() {
+        let s: Vec<SearchResult> = serde_json::from_str(
+            r#"[{"Index":"docker.io","Name":"docker.io/library/nginx","Description":"Official","Stars":20000,"Official":"[OK]","Automated":"","Tag":""}]"#,
+        )
+        .unwrap();
+        assert_eq!(s[0].stars, 20000);
+        assert_eq!(s[0].official, "[OK]");
     }
 }

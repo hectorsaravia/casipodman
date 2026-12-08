@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use serde::Serialize;
 
 use command::ContainerAction;
-use models::{ContainerSummary, ImageSummary, SystemInfo, VolumeSummary};
+use models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PodmanError {
@@ -34,4 +34,5 @@ pub trait PodmanBackend: Send + Sync {
     async fn container_action(&self, id: &str, action: ContainerAction) -> Result<(), PodmanError>;
     async fn list_images(&self) -> Result<Vec<ImageSummary>, PodmanError>;
     async fn list_volumes(&self) -> Result<Vec<VolumeSummary>, PodmanError>;
+    async fn search(&self, term: &str) -> Result<Vec<SearchResult>, PodmanError>;
 }

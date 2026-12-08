@@ -66,6 +66,11 @@ pub fn logs_command(id: &str, follow: bool, tail: u32) -> PodmanCommand {
     PodmanCommand { args }
 }
 
+/// `--` evita que un término que empiece por `-` se interprete como flag.
+pub fn search_command(term: &str) -> PodmanCommand {
+    PodmanCommand::new(["search", "--format", "json", "--", term])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,5 +88,10 @@ mod tests {
     #[test]
     fn logs_follow() {
         assert_eq!(logs_command("x", true, 200).to_display_string(), "podman logs --tail 200 --follow x");
+    }
+
+    #[test]
+    fn search() {
+        assert_eq!(search_command("nginx").to_display_string(), "podman search --format json -- nginx");
     }
 }

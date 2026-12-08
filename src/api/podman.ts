@@ -5,6 +5,7 @@ import type {
   ContainerSummary,
   ImageSummary,
   PreviewKind,
+  SearchResult,
   SystemInfo,
   VolumeSummary,
 } from "../types/podman";
@@ -15,6 +16,7 @@ export const containerAction = (id: string, action: ContainerAction) =>
   invoke<void>("container_action", { id, action });
 export const listImages = () => invoke<ImageSummary[]>("list_images");
 export const listVolumes = () => invoke<VolumeSummary[]>("list_volumes");
+export const searchImages = (term: string) => invoke<SearchResult[]>("search_images", { term });
 export const previewCommand = (kind: PreviewKind, target?: string) =>
   invoke<string>("preview_command", { kind, target });
 

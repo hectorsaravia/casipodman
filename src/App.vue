@@ -4,12 +4,14 @@ import { systemInfo, errorMessage } from "./api/podman";
 import ContainersView from "./views/ContainersView.vue";
 import ImagesView from "./views/ImagesView.vue";
 import VolumesView from "./views/VolumesView.vue";
+import SearchView from "./views/SearchView.vue";
 import ActionButton from "./components/ActionButton.vue";
 
 const tabs = [
   { id: "containers", label: "Contenedores", view: ContainersView },
   { id: "images", label: "Imágenes", view: ImagesView },
   { id: "volumes", label: "Volúmenes", view: VolumesView },
+  { id: "search", label: "Buscar", view: SearchView },
 ] as const;
 
 const current = ref<(typeof tabs)[number]["id"]>("containers");
