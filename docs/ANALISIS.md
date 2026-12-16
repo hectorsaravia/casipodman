@@ -66,7 +66,7 @@ trait PodmanBackend ── CliBackend (MVP)  ·  RestBackend (futuro: socket/pip
 2. **Fase 1 (MVP)**: backend CLI, contenedores, acciones con copia de comando, logs, imágenes/volúmenes.
 3. **Fase 2**: pods, redes, stats, pull/rm de imágenes, estados vacíos y toasts.
 4. **Fase 3**: backend REST con eventos, crear contenedor, exec.
-5. **Fase 4**: empaquetado (MSI/NSIS, deb/AppImage), CI, CSP y firma.
+5. **Fase 4**: empaquetado y CI hechos: releases en GitHub con NSIS/MSI, AppImage/deb/rpm; ver [RELEASES.md](RELEASES.md). Pendiente: CSP, firma en Windows y auto-actualizador.
 
 ## 9. Prerrequisitos de desarrollo
 - Rust (cargo ≥ 1.85, edición 2024), Node + **pnpm** (`corepack enable`; `tauri.conf.json` usa pnpm), WebView2 en Windows / webkit2gtk en Linux, Podman instalado (y `podman machine start` en Windows).
