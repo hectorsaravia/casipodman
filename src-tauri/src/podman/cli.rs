@@ -36,7 +36,60 @@ pub fn build_command(binary: &PathBuf, cmd: &PodmanCommand) -> Command {
     {
         c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    #[cfg(target_os = "linux")]
+    clean_appimage_env(&mut c);
     c
+}
+
+/// Variables a las que el AppRun de un AppImage antepone rutas dentro de `$APPDIR`.
+/// Sin limpiarlas, `podman` (y conmon, crun, netavark…) cargarían las librerías
+/// empaquetadas en el AppImage en lugar de las del sistema.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const APPIMAGE_VARS: &[&str] = &[
+    "LD_LIBRARY_PATH",
+    "XDG_DATA_DIRS",
+    "PYTHONPATH",
+    "PERLLIB",
+    "QT_PLUGIN_PATH",
+    "GI_TYPELIB_PATH",
+    "GSETTINGS_SCHEMA_DIR",
+    "GIO_MODULE_DIR",
+    "GTK_PATH",
+    "GTK_EXE_PREFIX",
+    "GTK_DATA_PREFIX",
+    "GTK_IM_MODULE_FILE",
+    "GDK_PIXBUF_MODULE_FILE",
+];
+
+/// Si la app corre como AppImage, deja a los procesos hijos el entorno original
+/// del usuario: quita de cada variable las entradas que apuntan a `$APPDIR`.
+#[cfg(target_os = "linux")]
+fn clean_appimage_env(c: &mut Command) {
+    let (Some(_), Ok(appdir)) = (std::env::var_os("APPIMAGE"), std::env::var("APPDIR")) else {
+        return;
+    };
+    for var in APPIMAGE_VARS {
+        let Ok(value) = std::env::var(var) else { continue };
+        match strip_appdir(&value, &appdir) {
+            Some(kept) => c.env(var, kept),
+            None => c.env_remove(var),
+        };
+    }
+}
+
+/// Quita de una lista separada por `:` las rutas dentro de `appdir`.
+/// Devuelve `None` si no queda ninguna.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn strip_appdir(value: &str, appdir: &str) -> Option<String> {
+    let appdir = appdir.trim_end_matches('/');
+    if appdir.is_empty() {
+        return Some(value.to_string());
+    }
+    let kept: Vec<&str> = value
+        .split(':')
+        .filter(|p| !p.is_empty() && *p != appdir && !p.starts_with(&format!("{appdir}/")))
+        .collect();
+    (!kept.is_empty()).then(|| kept.join(":"))
 }
 
 impl CliBackend {
@@ -120,5 +173,36 @@ impl PodmanBackend for CliBackend {
 
     async fn search(&self, term: &str) -> Result<Vec<SearchResult>, PodmanError> {
         self.run_cmd_json(&search_command(term)).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_appdir;
+
+    const APPDIR: &str = "/tmp/.mount_CasipoAbc";
+
+    #[test]
+    fn strip_keeps_user_paths() {
+        let v = "/tmp/.mount_CasipoAbc/usr/lib/:/tmp/.mount_CasipoAbc/lib/:/opt/mine/lib";
+        assert_eq!(strip_appdir(v, APPDIR).as_deref(), Some("/opt/mine/lib"));
+    }
+
+    #[test]
+    fn strip_removes_everything_from_appdir() {
+        let v = "/tmp/.mount_CasipoAbc//usr/lib/gtk-3.0";
+        assert_eq!(strip_appdir(v, APPDIR), None);
+        assert_eq!(strip_appdir("/tmp/.mount_CasipoAbc/usr/lib/::", APPDIR), None);
+    }
+
+    #[test]
+    fn strip_xdg_data_dirs() {
+        let v = "/tmp/.mount_CasipoAbc/usr/share:/usr/share:/tmp/.mount_CasipoAbc/usr/share/:/usr/local/share";
+        assert_eq!(strip_appdir(v, APPDIR).as_deref(), Some("/usr/share:/usr/local/share"));
+    }
+
+    #[test]
+    fn strip_does_not_match_sibling_prefix() {
+        assert_eq!(strip_appdir("/tmp/.mount_CasipoAbcd/lib", APPDIR).as_deref(), Some("/tmp/.mount_CasipoAbcd/lib"));
     }
 }

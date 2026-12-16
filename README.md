@@ -1,7 +1,42 @@
-# Tauri + Vue + TypeScript
+# Casipodman
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+Interfaz visual ligera para ver y gestionar contenedores, imágenes y volúmenes de **Podman** en **Windows y Linux**. Cada acción muestra el comando `podman` equivalente para copiarlo y repetirlo a mano.
 
-## Recommended IDE Setup
+Hecho con Rust, Tauri 2, Vue 3 y TypeScript.
 
-- [VS Code](https://code.visualstudio.com/) + [Vue - Official](https://marketplace.visualstudio.com/items?itemName=Vue.volar) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+## Descargas
+
+Descarga la última versión en **[Releases](https://github.com/hectorsaravia/casipodman/releases/latest)**:
+
+| Sistema | Archivo |
+|---|---|
+| Windows 10/11 | `Casipodman_X.Y.Z_x64-setup.exe` (recomendado) o `.msi` |
+| Linux (cualquier distro) | `Casipodman_X.Y.Z_amd64.AppImage` |
+| Ubuntu / Debian | `Casipodman_X.Y.Z_amd64.deb` |
+| Fedora / RHEL | `Casipodman-X.Y.Z-1.x86_64.rpm` |
+
+Requisitos:
+- Podman instalado. En Windows, además, `podman machine start`.
+- En Windows, el instalador aún no está firmado: si aparece SmartScreen, pulsa *Más información → Ejecutar de todas formas*.
+
+## Desarrollo
+
+Prerrequisitos:
+- Rust ≥ 1.85
+- Node + pnpm
+- WebView2 en Windows, o `libwebkit2gtk-4.1-dev` en Linux
+- Podman
+
+```bash
+pnpm install
+```
+
+```bash
+pnpm tauri dev
+```
+
+Documentación:
+- [Análisis y arquitectura](docs/ANALISIS.md)
+- [Cómo publicar una versión](docs/RELEASES.md)
+
+IDE recomendado: VS Code con las extensiones *Vue - Official*, *Tauri* y *rust-analyzer*.
