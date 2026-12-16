@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button } from "@/components/ui/button";
 import { ref, onMounted } from "vue";
 import { listVolumes, errorMessage } from "../api/podman";
 import type { VolumeSummary } from "../types/podman";
@@ -19,7 +20,7 @@ onMounted(refresh);
 
 <template>
   <div class="view">
-    <div class="toolbar"><h2>Volúmenes</h2><button @click="refresh">Actualizar</button></div>
+    <div class="toolbar"><h2>Volúmenes</h2><Button variant="outline" size="sm" @click="refresh">Actualizar</Button></div>
     <p v-if="error" class="err">{{ error }}</p>
     <table>
       <thead><tr><th>Nombre</th><th>Driver</th><th>Ruta</th><th>Creado</th></tr></thead>

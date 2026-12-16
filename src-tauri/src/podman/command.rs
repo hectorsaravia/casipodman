@@ -71,9 +71,100 @@ pub fn search_command(term: &str) -> PodmanCommand {
     PodmanCommand::new(["search", "--format", "json", "--", term])
 }
 
+/// `podman container inspect` devuelve un array JSON con un elemento por id.
+pub fn inspect_command(id: &str) -> PodmanCommand {
+    PodmanCommand::new(["container", "inspect", "--format", "json", "--", id])
+}
+
+/// Plantilla de `podman stats`: una línea JSON por muestra con los contadores en crudo.
+/// Se accede a `.ContainerStats.X` porque el envoltorio de podman define métodos con el
+/// mismo nombre (p. ej. `MemUsage`) que devuelven texto formateado.
+/// Ojo: no puede ser exactamente `{{json .}}`, que podman trata como modo JSON (arrays).
+pub const STATS_TEMPLATE: &str = concat!(
+    r#"{"cpu":{{.ContainerStats.CPU}},"#,
+    r#""mem_usage":{{.ContainerStats.MemUsage}},"#,
+    r#""mem_limit":{{.ContainerStats.MemLimit}},"#,
+    r#""net":{{json .ContainerStats.Network}},"#,
+    r#""block_in":{{.ContainerStats.BlockInput}},"#,
+    r#""block_out":{{.ContainerStats.BlockOutput}},"#,
+    r#""pids":{{.ContainerStats.PIDs}}}"#,
+);
+
+/// `podman stats` en continuo; `--no-reset` evita los códigos de limpiar pantalla.
+pub fn stats_command(id: &str, interval_secs: u32) -> PodmanCommand {
+    PodmanCommand::new([
+        "stats".to_string(),
+        "--no-reset".into(),
+        "--interval".into(),
+        interval_secs.to_string(),
+        "--format".into(),
+        STATS_TEMPLATE.into(),
+        "--".into(),
+        id.into(),
+    ])
+}
+
+/// YAML de Kubernetes (Pod) equivalente al contenedor.
+pub fn kube_generate_command(id: &str) -> PodmanCommand {
+    PodmanCommand::new(["kube", "generate", "--", id])
+}
+
+pub fn image_inspect_command(id: &str) -> PodmanCommand {
+    PodmanCommand::new(["image", "inspect", "--format", "json", "--", id])
+}
+
+pub fn image_history_command(id: &str) -> PodmanCommand {
+    PodmanCommand::new(["image", "history", "--no-trunc", "--format", "json", "--", id])
+}
+
+/// `podman build` con un Containerfile y un contexto explícitos.
+/// `iidfile` recibe el ID de la imagen al terminar.
+pub fn image_build_command(file: &str, context: &str, tag: Option<&str>, iidfile: Option<&str>) -> PodmanCommand {
+    let mut args: Vec<String> = vec!["build".into(), "--file".into(), file.into()];
+    if let Some(iid) = iidfile {
+        args.extend(["--iidfile".into(), iid.into()]);
+    }
+    if let Some(tag) = tag.filter(|t| !t.is_empty()) {
+        args.extend(["--tag".into(), tag.into()]);
+    }
+    args.extend(["--".into(), context.into()]);
+    PodmanCommand { args }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_args() {
+        assert_eq!(
+            image_build_command("Containerfile", ".", Some("localhost/app:1"), None).to_display_string(),
+            "podman build --file Containerfile --tag localhost/app:1 -- ."
+        );
+        assert_eq!(image_build_command("C", "ctx", Some(""), Some("iid")).args, ["build", "--file", "C", "--iidfile", "iid", "--", "ctx"]);
+    }
+
+    #[test]
+    fn image_commands() {
+        assert_eq!(kube_generate_command("web").to_display_string(), "podman kube generate -- web");
+        assert_eq!(
+            image_history_command("alpine:latest").to_display_string(),
+            "podman image history --no-trunc --format json -- alpine:latest"
+        );
+    }
+
+    #[test]
+    fn stats_args() {
+        let cmd = stats_command("abc", 2);
+        assert_eq!(&cmd.args[..4], ["stats", "--no-reset", "--interval", "2"]);
+        assert_eq!(cmd.args.last().map(String::as_str), Some("abc"));
+        assert!(cmd.to_display_string().starts_with("podman stats --no-reset --interval 2 --format \"{"));
+    }
+
+    #[test]
+    fn inspect() {
+        assert_eq!(inspect_command("abc").to_display_string(), "podman container inspect --format json -- abc");
+    }
 
     #[test]
     fn display_simple() {

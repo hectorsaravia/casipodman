@@ -1,11 +1,14 @@
 pub mod cli;
 pub mod command;
+pub mod containerfile;
 pub mod models;
 
 use async_trait::async_trait;
 use serde::Serialize;
+use serde_json::value::RawValue;
 
 use command::ContainerAction;
+use containerfile::HistoryEntry;
 use models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
 
 #[derive(Debug, thiserror::Error)]
@@ -35,4 +38,9 @@ pub trait PodmanBackend: Send + Sync {
     async fn list_images(&self) -> Result<Vec<ImageSummary>, PodmanError>;
     async fn list_volumes(&self) -> Result<Vec<VolumeSummary>, PodmanError>;
     async fn search(&self, term: &str) -> Result<Vec<SearchResult>, PodmanError>;
+    /// JSON de `inspect` sin reinterpretar, para conservar el orden de las claves.
+    async fn inspect_container(&self, id: &str) -> Result<Box<RawValue>, PodmanError>;
+    async fn kube_generate(&self, id: &str) -> Result<String, PodmanError>;
+    async fn inspect_image(&self, id: &str) -> Result<Box<RawValue>, PodmanError>;
+    async fn image_history(&self, id: &str) -> Result<Vec<HistoryEntry>, PodmanError>;
 }
