@@ -51,7 +51,10 @@ jobs:
             }
 
             const version = tag.replace(/^v/, "");
-            const body = fs.readFileSync(".github/release-body.md", "utf8").replaceAll("{{VERSION}}", version);
+            const prerelease = version.includes("-");
+            let body = fs.readFileSync(".github/release-body.md", "utf8").replaceAll("{{VERSION}}", version);
+            // En pre-releases no se genera MSI (ver el job build): quita su fila.
+            if (prerelease) body = body.split("\n").filter((l) => !l.includes(".msi`")).join("\n");
             const { data } = await github.rest.repos.createRelease({
               owner,
               repo,
@@ -59,7 +62,7 @@ jobs:
               name: `Casipodman ${tag}`,
               body,
               draft: true,
-              prerelease: version.includes("-"),
+              prerelease,
               generate_release_notes: true,
             });
             core.info(`Creada la release ${data.id}`);
