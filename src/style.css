@@ -137,3 +137,17 @@ html { font-size: 14px; }
 @layer base {
   h2 { @apply my-3 text-lg font-semibold; }
 }
+
+/* Colores de sintaxis para CodeViewer */
+:root {
+  --syntax-key: oklch(0.45 0.15 260);
+  --syntax-string: oklch(0.5 0.13 150);
+  --syntax-number: oklch(0.55 0.15 60);
+  --syntax-keyword: oklch(0.5 0.18 330);
+}
+.dark {
+  --syntax-key: oklch(0.75 0.12 250);
+  --syntax-string: oklch(0.78 0.13 150);
+  --syntax-number: oklch(0.8 0.13 75);
+  --syntax-keyword: oklch(0.75 0.15 330);
+}

@@ -4,6 +4,7 @@ pub mod models;
 
 use async_trait::async_trait;
 use serde::Serialize;
+use serde_json::value::RawValue;
 
 use command::ContainerAction;
 use models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
@@ -35,4 +36,6 @@ pub trait PodmanBackend: Send + Sync {
     async fn list_images(&self) -> Result<Vec<ImageSummary>, PodmanError>;
     async fn list_volumes(&self) -> Result<Vec<VolumeSummary>, PodmanError>;
     async fn search(&self, term: &str) -> Result<Vec<SearchResult>, PodmanError>;
+    /// JSON de `inspect` sin reinterpretar, para conservar el orden de las claves.
+    async fn inspect_container(&self, id: &str) -> Result<Box<RawValue>, PodmanError>;
 }

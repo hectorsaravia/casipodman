@@ -71,9 +71,19 @@ pub fn search_command(term: &str) -> PodmanCommand {
     PodmanCommand::new(["search", "--format", "json", "--", term])
 }
 
+/// `podman container inspect` devuelve un array JSON con un elemento por id.
+pub fn inspect_command(id: &str) -> PodmanCommand {
+    PodmanCommand::new(["container", "inspect", "--format", "json", "--", id])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspect() {
+        assert_eq!(inspect_command("abc").to_display_string(), "podman container inspect --format json -- abc");
+    }
 
     #[test]
     fn display_simple() {

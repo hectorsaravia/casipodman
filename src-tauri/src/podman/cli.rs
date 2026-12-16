@@ -2,9 +2,10 @@ use std::path::PathBuf;
 use std::process::Stdio;
 
 use async_trait::async_trait;
+use serde_json::value::RawValue;
 use tokio::process::Command;
 
-use super::command::{search_command, ContainerAction, PodmanCommand};
+use super::command::{inspect_command, search_command, ContainerAction, PodmanCommand};
 use super::models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
 use super::{PodmanBackend, PodmanError};
 
@@ -173,6 +174,14 @@ impl PodmanBackend for CliBackend {
 
     async fn search(&self, term: &str) -> Result<Vec<SearchResult>, PodmanError> {
         self.run_cmd_json(&search_command(term)).await
+    }
+
+    async fn inspect_container(&self, id: &str) -> Result<Box<RawValue>, PodmanError> {
+        let items: Vec<Box<RawValue>> = self.run_cmd_json(&inspect_command(id)).await?;
+        items
+            .into_iter()
+            .next()
+            .ok_or_else(|| PodmanError::CommandFailed(format!("no existe el contenedor {id}")))
     }
 }
 

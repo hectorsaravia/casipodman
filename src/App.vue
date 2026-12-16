@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
-import { RouterLink, RouterView } from "vue-router";
+import { RouterLink, RouterView, useRoute } from "vue-router";
 import { TriangleAlert } from "@lucide/vue";
 import { systemInfo, errorMessage } from "@/api/podman";
 import { mainRoutes } from "@/router";
@@ -8,6 +8,10 @@ import ActionButton from "@/components/ActionButton.vue";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import "vue-sonner/style.css";
+
+const route = useRoute();
+// Activo también en subrutas (p. ej. /containers/:id).
+const isActive = (path: string) => route.path === path || route.path.startsWith(`${path}/`);
 
 const version = ref("");
 const problem = ref("");
@@ -33,7 +37,7 @@ onMounted(check);
           :key="r.name"
           :to="r.path"
           class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          active-class="bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+          :class="{ 'bg-sidebar-accent font-medium text-sidebar-accent-foreground': isActive(r.path) }"
         >
           <component :is="r.meta.icon" class="size-4" />
           {{ r.meta.label }}

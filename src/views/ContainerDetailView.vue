@@ -1,0 +1,196 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import { toast } from "vue-sonner";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { ArrowLeft, ChevronsDownUp, ChevronsUpDown, Copy, RefreshCw, Search } from "@lucide/vue";
+import { containerAction, errorMessage, inspectContainer, previewCommand } from "@/api/podman";
+import type { ContainerAction, ContainerInspect } from "@/types/podman";
+import ActionButton from "@/components/ActionButton.vue";
+import LogsPanel from "@/components/LogsPanel.vue";
+import CodeViewer from "@/components/CodeViewer.vue";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+const route = useRoute();
+const router = useRouter();
+
+const id = computed(() => String(route.params.id));
+const tabs = ["summary", "logs", "inspect"] as const;
+type Tab = (typeof tabs)[number];
+// La pestaña vive en la URL (`/containers/:id/:tab`) para poder enlazarla.
+const tab = computed<Tab>({
+  get: () => (tabs.includes(route.params.tab as Tab) ? (route.params.tab as Tab) : "summary"),
+  set: (t) => router.replace({ name: "container", params: { id: id.value, tab: t } }),
+});
+
+const data = ref<ContainerInspect | null>(null);
+const error = ref("");
+const loading = ref(false);
+const busy = ref(false);
+const viewer = ref<InstanceType<typeof CodeViewer> | null>(null);
+
+const json = computed(() => (data.value ? JSON.stringify(data.value, null, 2) : ""));
+const name = computed(() => data.value?.Name.replace(/^\//, "") || id.value.slice(0, 12));
+const status = computed(() => data.value?.State?.Status ?? "desconocido");
+const running = computed(() => data.value?.State?.Running === true);
+
+const date = (s?: string) => {
+  if (!s || s.startsWith("0001-")) return "—";
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? s : d.toLocaleString();
+};
+const list = (v?: string[] | string | null) => (Array.isArray(v) ? v.join(" ") : v || "");
+
+const ports = computed(() =>
+  Object.entries(data.value?.NetworkSettings?.Ports ?? {}).flatMap(([port, binds]) =>
+    binds?.length ? binds.map((b) => `${b.HostIp || "0.0.0.0"}:${b.HostPort} → ${port}`) : [`${port} (sin publicar)`],
+  ),
+);
+
+const summary = computed(() => {
+  const d = data.value;
+  if (!d) return [];
+  return [
+    { label: "ID", value: d.Id, mono: true },
+    { label: "Imagen", value: d.ImageName || d.Image || "", mono: true },
+    { label: "Comando", value: [list(d.Config?.Entrypoint), list(d.Config?.Cmd)].filter(Boolean).join(" "), mono: true },
+    { label: "Directorio de trabajo", value: d.Config?.WorkingDir || "—", mono: true },
+    { label: "Creado", value: date(d.Created) },
+    { label: "Iniciado", value: date(d.State?.StartedAt) },
+    { label: "Finalizado", value: running.value ? "—" : `${date(d.State?.FinishedAt)} (código ${d.State?.ExitCode ?? "?"})` },
+    { label: "Reinicio", value: d.HostConfig?.RestartPolicy?.Name || "no" },
+  ];
+});
+
+async function load() {
+  loading.value = true;
+  try {
+    data.value = await inspectContainer(id.value);
+    error.value = "";
+  } catch (e) {
+    error.value = errorMessage(e);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function run(action: ContainerAction) {
+  busy.value = true;
+  try {
+    await containerAction(id.value, action);
+    toast.success(`Contenedor ${name.value} ${action === "start" ? "iniciado" : "detenido"}`);
+  } catch (e) {
+    toast.error(`No se pudo completar la acción sobre ${name.value}`, { description: errorMessage(e) });
+  } finally {
+    busy.value = false;
+    await load();
+  }
+}
+
+async function copy(text: string, what: string) {
+  try {
+    await writeText(text);
+    toast.success(`${what} copiado`);
+  } catch (e) {
+    toast.error(`No se pudo copiar`, { description: errorMessage(e) });
+  }
+}
+
+const copyInspectCommand = async () => copy(await previewCommand({ kind: "inspect" }, id.value), "Comando");
+
+watch(id, load, { immediate: true });
+</script>
+
+<template>
+  <div class="flex h-full flex-col">
+    <header class="flex items-center gap-3 border-b px-4 py-2">
+      <Button as-child variant="ghost" size="icon-sm" aria-label="Volver a contenedores">
+        <RouterLink to="/containers"><ArrowLeft /></RouterLink>
+      </Button>
+      <div class="min-w-0 flex-1">
+        <h2 class="my-0 truncate">{{ name }}</h2>
+        <p class="truncate text-xs text-muted-foreground">{{ data?.ImageName || data?.Image }}</p>
+      </div>
+      <Badge
+        v-if="data"
+        :variant="running ? 'default' : 'secondary'"
+        :class="running ? 'bg-green-600 text-white dark:bg-green-700' : ''"
+      >
+        {{ status }}
+      </Badge>
+      <template v-if="data">
+        <ActionButton
+          v-if="!running"
+          label="Iniciar"
+          :kind="{ kind: 'container', action: 'start' }"
+          :target="id"
+          :disabled="busy"
+          @run="run('start')"
+        />
+        <ActionButton
+          v-else
+          label="Detener"
+          :kind="{ kind: 'container', action: 'stop' }"
+          :target="id"
+          :disabled="busy"
+          @run="run('stop')"
+        />
+      </template>
+      <Button variant="ghost" size="icon-sm" aria-label="Actualizar" :disabled="loading" @click="load">
+        <RefreshCw :class="{ 'animate-spin': loading }" />
+      </Button>
+    </header>
+
+    <p v-if="error" class="px-4 py-2 text-sm text-destructive">{{ error }}</p>
+
+    <Tabs v-if="data" v-model="tab" class="min-h-0 flex-1 gap-0">
+      <TabsList class="mx-4 mt-3">
+        <TabsTrigger value="summary">Resumen</TabsTrigger>
+        <TabsTrigger value="logs">Logs</TabsTrigger>
+        <TabsTrigger value="inspect">Inspect</TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="summary" class="min-h-0 overflow-auto p-4">
+        <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
+          <template v-for="row in summary" :key="row.label">
+            <dt class="text-muted-foreground">{{ row.label }}</dt>
+            <dd class="break-all" :class="{ 'font-mono text-xs leading-5': row.mono }">{{ row.value }}</dd>
+          </template>
+          <dt class="text-muted-foreground">Puertos</dt>
+          <dd class="font-mono text-xs leading-5">
+            <div v-for="p in ports" :key="p">{{ p }}</div>
+            <span v-if="!ports.length">—</span>
+          </dd>
+          <dt class="text-muted-foreground">Montajes</dt>
+          <dd class="font-mono text-xs leading-5">
+            <div v-for="m in data.Mounts ?? []" :key="m.Destination">
+              {{ m.Name || m.Source }} → {{ m.Destination }}
+              <span class="text-muted-foreground">({{ m.Type }}{{ m.RW === false ? ", solo lectura" : "" }})</span>
+            </div>
+            <span v-if="!data.Mounts?.length">—</span>
+          </dd>
+        </dl>
+      </TabsContent>
+
+      <TabsContent value="logs" class="min-h-0 pt-3">
+        <LogsPanel :id="id" :name="name" embedded />
+      </TabsContent>
+
+      <TabsContent value="inspect" class="flex min-h-0 flex-col gap-2 p-4 pt-3">
+        <div class="flex items-center gap-1">
+          <Button variant="outline" size="sm" @click="viewer?.search()"><Search /> Buscar</Button>
+          <Button variant="outline" size="sm" @click="viewer?.foldAll()"><ChevronsDownUp /> Plegar todo</Button>
+          <Button variant="outline" size="sm" @click="viewer?.unfoldAll()"><ChevronsUpDown /> Desplegar todo</Button>
+          <span class="flex-1" />
+          <Button variant="ghost" size="sm" @click="copyInspectCommand"><Copy /> Comando</Button>
+          <Button variant="ghost" size="sm" @click="copy(json, 'JSON')"><Copy /> JSON</Button>
+        </div>
+        <div class="min-h-0 flex-1 overflow-hidden rounded-md border">
+          <CodeViewer ref="viewer" :value="json" language="json" />
+        </div>
+      </TabsContent>
+    </Tabs>
+  </div>
+</template>

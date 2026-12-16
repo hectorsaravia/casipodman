@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from "vue";
+import { RouterLink, useRouter } from "vue-router";
 import {
   useVueTable,
   getCoreRowModel,
@@ -10,7 +11,7 @@ import {
   type Updater,
 } from "@tanstack/vue-table";
 import { toast } from "vue-sonner";
-import { ArrowDown, ArrowUp, ArrowUpDown, Copy, MoreHorizontal, RotateCw, ScrollText, Trash2 } from "@lucide/vue";
+import { ArrowDown, ArrowUp, ArrowUpDown, Copy, FileJson, Info, MoreHorizontal, RotateCw, ScrollText, Trash2 } from "@lucide/vue";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { listContainers, containerAction, previewCommand, errorMessage } from "@/api/podman";
 import type { ContainerAction, ContainerSummary } from "@/types/podman";
@@ -42,6 +43,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
+const router = useRouter();
 const containers = ref<ContainerSummary[]>([]);
 const showAll = ref(true);
 const error = ref("");
@@ -187,7 +189,11 @@ onBeforeUnmount(() => clearInterval(timer));
         <TableBody>
           <TableRow v-for="row in table.getRowModel().rows" :key="row.id">
             <template v-for="cell in row.getVisibleCells()" :key="cell.id">
-              <TableCell v-if="cell.column.id === 'name'" class="font-medium">{{ nameOf(row.original) }}</TableCell>
+              <TableCell v-if="cell.column.id === 'name'" class="font-medium">
+                <RouterLink :to="{ name: 'container', params: { id: row.original.Id } }" class="hover:underline">
+                  {{ nameOf(row.original) }}
+                </RouterLink>
+              </TableCell>
               <TableCell v-else-if="cell.column.id === 'image'" class="max-w-72 truncate" :title="row.original.Image">
                 {{ row.original.Image }}
               </TableCell>
@@ -227,6 +233,13 @@ onBeforeUnmount(() => clearInterval(timer));
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" class="min-w-44">
+                      <DropdownMenuItem @select="router.push({ name: 'container', params: { id: row.original.Id } })">
+                        <Info /> Ver detalles
+                      </DropdownMenuItem>
+                      <DropdownMenuItem @select="router.push({ name: 'container', params: { id: row.original.Id, tab: 'inspect' } })">
+                        <FileJson /> Inspect
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
                       <DropdownMenuItem @select="logsFor = { id: row.original.Id, name: nameOf(row.original) }">
                         <ScrollText /> Ver logs
                       </DropdownMenuItem>

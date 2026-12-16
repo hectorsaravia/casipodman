@@ -12,5 +12,10 @@ export const mainRoutes = [
 // Historial con hash: no depende de que el servidor del WebView resuelva rutas.
 export const router = createRouter({
   history: createWebHashHistory(),
-  routes: [{ path: "/", redirect: "/containers" }, ...mainRoutes],
+  routes: [
+    { path: "/", redirect: "/containers" },
+    ...mainRoutes,
+    // Detalle de contenedor; `tab` es la pestaña activa (summary, logs, inspect).
+    { path: "/containers/:id/:tab?", name: "container", component: () => import("./views/ContainerDetailView.vue") },
+  ],
 });

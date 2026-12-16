@@ -2,13 +2,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::Deserialize;
+use serde_json::value::RawValue;
 use tauri::{AppHandle, Emitter, State};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
 use crate::podman::cli::{build_command, CliBackend};
-use crate::podman::command::{logs_command, search_command, ContainerAction};
+use crate::podman::command::{inspect_command, logs_command, search_command, ContainerAction};
 use crate::podman::models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
 use crate::podman::{PodmanBackend, PodmanError};
 
@@ -53,11 +54,17 @@ pub async fn search_images(state: State<'_, AppState>, term: String) -> Result<V
     state.backend.search(&term).await
 }
 
+#[tauri::command]
+pub async fn inspect_container(state: State<'_, AppState>, id: String) -> Result<Box<RawValue>, PodmanError> {
+    state.backend.inspect_container(&id).await
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PreviewKind {
     Container { action: ContainerAction },
     Logs { follow: bool },
+    Inspect,
     StartMachine,
     Search,
 }
@@ -69,6 +76,7 @@ pub fn preview_command(kind: PreviewKind, target: Option<String>) -> String {
     match kind {
         PreviewKind::Container { action } => action.command(&t).to_display_string(),
         PreviewKind::Logs { follow } => logs_command(&t, follow, 500).to_display_string(),
+        PreviewKind::Inspect => inspect_command(&t).to_display_string(),
         PreviewKind::StartMachine => "podman machine start".to_string(),
         PreviewKind::Search => search_command(&t).to_display_string(),
     }

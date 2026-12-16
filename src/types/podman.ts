@@ -46,5 +46,21 @@ export type ContainerAction = "start" | "stop" | "restart" | "rm";
 export type PreviewKind =
   | { kind: "container"; action: ContainerAction }
   | { kind: "logs"; follow: boolean }
+  | { kind: "inspect" }
   | { kind: "start_machine" }
   | { kind: "search" };
+
+/** Subconjunto de `podman container inspect` que usa la vista de detalle. */
+export interface ContainerInspect {
+  Id: string;
+  Name: string;
+  Created: string;
+  ImageName?: string;
+  Image?: string;
+  State?: { Status?: string; Running?: boolean; StartedAt?: string; FinishedAt?: string; ExitCode?: number };
+  Config?: { Cmd?: string[] | null; Entrypoint?: string[] | string | null; WorkingDir?: string };
+  HostConfig?: { RestartPolicy?: { Name?: string } };
+  NetworkSettings?: { Ports?: Record<string, { HostIp: string; HostPort: string }[] | null> | null };
+  Mounts?: { Type?: string; Name?: string; Source?: string; Destination?: string; RW?: boolean }[] | null;
+  [key: string]: unknown;
+}

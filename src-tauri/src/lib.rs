@@ -14,6 +14,7 @@ pub fn run() {
             commands::list_images,
             commands::list_volumes,
             commands::search_images,
+            commands::inspect_container,
             commands::preview_command,
             commands::start_logs,
             commands::stop_logs,

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   ContainerAction,
+  ContainerInspect,
   ContainerSummary,
   ImageSummary,
   PreviewKind,
@@ -17,6 +18,7 @@ export const containerAction = (id: string, action: ContainerAction) =>
 export const listImages = () => invoke<ImageSummary[]>("list_images");
 export const listVolumes = () => invoke<VolumeSummary[]>("list_volumes");
 export const searchImages = (term: string) => invoke<SearchResult[]>("search_images", { term });
+export const inspectContainer = (id: string) => invoke<ContainerInspect>("inspect_container", { id });
 export const previewCommand = (kind: PreviewKind, target?: string) =>
   invoke<string>("preview_command", { kind, target });
 

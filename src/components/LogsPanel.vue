@@ -5,7 +5,8 @@ import { startLogs, stopLogs, onLogLine, onLogEnd } from "../api/podman";
 import ActionButton from "./ActionButton.vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 
-const props = defineProps<{ id: string; name: string }>();
+// `embedded`: dentro de una pestaña, ocupa toda la altura y no tiene botón de cerrar.
+const props = defineProps<{ id: string; name: string; embedded?: boolean }>();
 const emit = defineEmits<{ (e: "close"): void }>();
 
 const MAX_LINES = 5000;
@@ -46,12 +47,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="logs">
+  <section class="logs" :class="{ embedded }">
     <header>
       <strong>Logs: {{ name }}</strong>
       <label><input type="checkbox" v-model="follow" @change="begin" /> Seguir</label>
       <ActionButton label="Reiniciar" :kind="{ kind: 'logs', follow }" :target="id" @run="begin" />
-      <Button variant="ghost" size="sm" @click="emit('close')">Cerrar</Button>
+      <Button v-if="!embedded" variant="ghost" size="sm" @click="emit('close')">Cerrar</Button>
     </header>
     <p v-if="error" class="err">{{ error }}</p>
     <pre ref="box">{{ lines.join("\n") }}</pre>
@@ -60,6 +61,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .logs { border-top: 1px solid #8884; display: flex; flex-direction: column; height: 280px; }
+.logs.embedded { height: 100%; border-top: 0; }
 header { display: flex; gap: 12px; align-items: center; padding: 6px 12px; }
 header strong { flex: 1; }
 pre { flex: 1; margin: 0; padding: 8px 12px; overflow: auto; background: #0002; font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
