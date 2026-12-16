@@ -41,7 +41,8 @@ const running = computed(() => data.value?.State?.Running === true);
 
 const date = (s?: string) => {
   if (!s || s.startsWith("0001-")) return "—";
-  const d = new Date(s);
+  // Podman da nanosegundos; WebKit (Linux) solo acepta hasta milisegundos.
+  const d = new Date(s.replace(/(\.\d{3})\d+/, "$1"));
   return Number.isNaN(d.getTime()) ? s : d.toLocaleString();
 };
 const list = (v?: string[] | string | null) => (Array.isArray(v) ? v.join(" ") : v || "");

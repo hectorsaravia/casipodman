@@ -173,6 +173,17 @@ mod tests {
     }
 
     #[test]
+    fn parses_real_podman_stats_output() {
+        // Salida real de podman 6.2.1 con STATS_TEMPLATE (contenedor alpine).
+        let l = r#"{"cpu":4.790712846677754,"mem_usage":2056192,"mem_limit":16729772032,"net":{"eth0":{"RxBytes":198,"RxDropped":0,"RxErrors":0,"RxPackets":3,"TxBytes":542,"TxDropped":0,"TxErrors":0,"TxPackets":7}},"block_in":0,"block_out":0,"pids":2}"#;
+        let s = StatsSample::parse_line(l).unwrap();
+        assert!((s.cpu - 4.79).abs() < 0.01);
+        assert_eq!((s.mem_usage, s.mem_limit), (2_056_192, 16_729_772_032));
+        assert_eq!((s.net_in, s.net_out), (198, 542));
+        assert_eq!(s.pids, 2);
+    }
+
+    #[test]
     fn parses_image_and_volume() {
         let i: Vec<ImageSummary> = serde_json::from_str(r#"[{"Id":"i","RepoTags":null,"Size":5,"Created":1}]"#).unwrap();
         assert_eq!(i[0].size, 5);
