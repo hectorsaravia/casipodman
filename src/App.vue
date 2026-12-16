@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
 import { RouterLink, RouterView, useRoute } from "vue-router";
-import { TriangleAlert } from "@lucide/vue";
+import { Loader2, TriangleAlert } from "@lucide/vue";
 import { systemInfo, errorMessage } from "@/api/podman";
 import { mainRoutes } from "@/router";
+import { useBuild } from "@/composables/useBuild";
 import ActionButton from "@/components/ActionButton.vue";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import "vue-sonner/style.css";
 
 const route = useRoute();
+const build = useBuild().status;
 // Activo también en subrutas (p. ej. /containers/:id).
 const isActive = (path: string) => route.path === path || route.path.startsWith(`${path}/`);
 
@@ -41,6 +43,11 @@ onMounted(check);
         >
           <component :is="r.meta.icon" class="size-4" />
           {{ r.meta.label }}
+          <Loader2
+            v-if="r.name === 'build' && build.phase === 'running'"
+            class="ml-auto size-3.5 animate-spin text-muted-foreground"
+            aria-label="Construcción en curso"
+          />
         </RouterLink>
         <small v-if="version" class="mt-auto px-2 text-xs text-muted-foreground">Podman {{ version }}</small>
       </nav>

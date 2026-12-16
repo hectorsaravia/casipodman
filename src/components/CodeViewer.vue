@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { basicSetup } from "codemirror";
-import { EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import {
   HighlightStyle,
@@ -29,6 +29,8 @@ const props = withDefaults(defineProps<{ value: string; language?: CodeLanguage;
   language: "text",
   readonly: true,
 });
+// En modo editable emite cada cambio (v-model:value).
+const emit = defineEmits<{ (e: "update:value", v: string): void }>();
 
 const host = ref<HTMLElement | null>(null);
 let view: EditorView | null = null;
@@ -102,6 +104,10 @@ const phrases = EditorState.phrases.of({
   unfold: "desplegar",
 });
 
+// Solo lectura en un Compartment: se puede cambiar sin recrear el editor.
+const editability = new Compartment();
+const editable = (readonly: boolean) => [EditorState.readOnly.of(readonly), EditorView.editable.of(!readonly)];
+
 function extensions(): Extension[] {
   const lang = languages[props.language]();
   return [
@@ -109,8 +115,10 @@ function extensions(): Extension[] {
     phrases,
     theme,
     syntaxHighlighting(highlight),
-    EditorState.readOnly.of(props.readonly),
-    EditorView.editable.of(!props.readonly),
+    editability.of(editable(props.readonly)),
+    EditorView.updateListener.of((u) => {
+      if (u.docChanged) emit("update:value", u.state.doc.toString());
+    }),
     ...lang,
   ];
 }
@@ -127,6 +135,10 @@ function create() {
 onMounted(create);
 onBeforeUnmount(() => view?.destroy());
 watch(() => props.language, create);
+watch(
+  () => props.readonly,
+  (r) => view?.dispatch({ effects: editability.reconfigure(editable(r)) }),
+);
 watch(
   () => props.value,
   (v) => {

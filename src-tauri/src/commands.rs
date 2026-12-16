@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,7 +13,7 @@ use tokio::task::JoinHandle;
 
 use crate::podman::cli::{build_command, CliBackend};
 use crate::podman::command::{
-    image_history_command, image_inspect_command, inspect_command, kube_generate_command, logs_command,
+    image_build_command, image_history_command, image_inspect_command, inspect_command, kube_generate_command, logs_command,
     search_command, stats_command, ContainerAction,
 };
 use crate::podman::containerfile;
@@ -23,6 +24,7 @@ pub struct AppState {
     pub backend: Arc<CliBackend>,
     pub log_tasks: Mutex<HashMap<String, JoinHandle<()>>>,
     pub stats_tasks: Mutex<HashMap<String, JoinHandle<()>>>,
+    pub build_task: Mutex<Option<BuildTask>>,
 }
 
 impl AppState {
@@ -31,6 +33,7 @@ impl AppState {
             backend: Arc::new(CliBackend::new()),
             log_tasks: Mutex::new(HashMap::new()),
             stats_tasks: Mutex::new(HashMap::new()),
+            build_task: Mutex::new(None),
         }
     }
 }
@@ -80,6 +83,7 @@ pub enum PreviewKind {
     Kube,
     ImageInspect,
     ImageHistory,
+    Build { tag: Option<String>, context: Option<String> },
     StartMachine,
     Search,
 }
@@ -96,6 +100,10 @@ pub fn preview_command(kind: PreviewKind, target: Option<String>) -> String {
         PreviewKind::Kube => kube_generate_command(&t).to_display_string(),
         PreviewKind::ImageInspect => image_inspect_command(&t).to_display_string(),
         PreviewKind::ImageHistory => image_history_command(&t).to_display_string(),
+        PreviewKind::Build { tag, context } => {
+            let context = non_empty(context).unwrap_or_else(|| ".".into());
+            image_build_command("Containerfile", &context, non_empty(tag).as_deref(), None).to_display_string()
+        }
         PreviewKind::StartMachine => "podman machine start".to_string(),
         PreviewKind::Search => search_command(&t).to_display_string(),
     }
@@ -253,4 +261,128 @@ pub async fn read_text_file(path: String) -> Result<String, String> {
     }
     let bytes = tokio::fs::read(&path).await.map_err(|e| format!("No se pudo leer {path}: {e}"))?;
     String::from_utf8(bytes).map_err(|_| "El archivo no es texto UTF-8".to_string())
+}
+
+/// Una construcción en curso: su tarea y la carpeta temporal con el Containerfile.
+pub struct BuildTask {
+    handle: JoinHandle<()>,
+    dir: PathBuf,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BuildEvent {
+    Line { text: String },
+    Done { success: bool, image_id: Option<String>, error: Option<String> },
+}
+
+#[derive(Deserialize)]
+pub struct BuildRequest {
+    containerfile: String,
+    tag: Option<String>,
+    /// Carpeta de contexto; sin ella se usa una vacía (solo con el Containerfile).
+    context: Option<String>,
+}
+
+fn non_empty(s: Option<String>) -> Option<String> {
+    s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Envía cada línea como evento; devuelve la última que empiece por "Error:".
+fn pump_build<R: tokio::io::AsyncRead + Unpin + Send + 'static>(
+    on_event: Channel<BuildEvent>,
+    r: R,
+) -> JoinHandle<Option<String>> {
+    tokio::spawn(async move {
+        let mut last_error = None;
+        let mut lines = BufReader::new(r).lines();
+        while let Ok(Some(text)) = lines.next_line().await {
+            if text.starts_with("Error:") {
+                last_error = Some(text.trim_start_matches("Error:").trim().to_string());
+            }
+            let _ = on_event.send(BuildEvent::Line { text });
+        }
+        last_error
+    })
+}
+
+/// Escribe el Containerfile en una carpeta temporal y lanza `podman build`.
+/// La salida llega línea a línea por `on_event` y termina con `Done`.
+#[tauri::command]
+pub async fn start_build(
+    state: State<'_, AppState>,
+    request: BuildRequest,
+    on_event: Channel<BuildEvent>,
+) -> Result<(), PodmanError> {
+    let mut slot = state.build_task.lock().await;
+    if slot.as_ref().is_some_and(|b| !b.handle.is_finished()) {
+        return Err(PodmanError::CommandFailed("ya hay una construcción en curso".into()));
+    }
+
+    let io = |e: std::io::Error| PodmanError::CommandFailed(e.to_string());
+    let dir = std::env::temp_dir().join(format!("casipodman-build-{}-{}", std::process::id(), now_ms()));
+    tokio::fs::create_dir_all(&dir).await.map_err(io)?;
+    let file = dir.join("Containerfile");
+    let iid = dir.join("iid");
+    tokio::fs::write(&file, &request.containerfile).await.map_err(io)?;
+
+    let context = match non_empty(request.context) {
+        Some(c) => {
+            let is_dir = tokio::fs::metadata(&c).await.map(|m| m.is_dir()).unwrap_or(false);
+            if !is_dir {
+                let _ = tokio::fs::remove_dir_all(&dir).await;
+                return Err(PodmanError::CommandFailed(format!("la carpeta de contexto no existe: {c}")));
+            }
+            c
+        }
+        None => dir.to_string_lossy().into_owned(),
+    };
+    let tag = non_empty(request.tag);
+    let cmd = image_build_command(
+        &file.to_string_lossy(),
+        &context,
+        tag.as_deref(),
+        Some(&iid.to_string_lossy()),
+    );
+    let mut child = build_command(state.backend.binary(), &cmd)
+        .spawn()
+        .map_err(|e| PodmanError::Unavailable(e.to_string()))?;
+    let stdout = child.stdout.take().map(|s| pump_build(on_event.clone(), s));
+    let stderr = child.stderr.take().map(|s| pump_build(on_event.clone(), s));
+
+    let task_dir = dir.clone();
+    let handle = tokio::spawn(async move {
+        let mut error = None;
+        for t in [stdout, stderr].into_iter().flatten() {
+            if let Ok(Some(e)) = t.await {
+                error = Some(e);
+            }
+        }
+        let status = child.wait().await;
+        let success = status.as_ref().map(|s| s.success()).unwrap_or(false);
+        let image_id = match success {
+            true => tokio::fs::read_to_string(&iid).await.ok().map(|s| s.trim().to_string()),
+            false => None,
+        };
+        if !success && error.is_none() {
+            error = Some(match status {
+                Ok(s) => format!("podman build terminó con {s}"),
+                Err(e) => e.to_string(),
+            });
+        }
+        let _ = tokio::fs::remove_dir_all(&task_dir).await;
+        let _ = on_event.send(BuildEvent::Done { success, image_id, error });
+    });
+    *slot = Some(BuildTask { handle, dir });
+    Ok(())
+}
+
+/// Cancela la construcción en curso (mata el proceso de podman).
+#[tauri::command]
+pub async fn cancel_build(state: State<'_, AppState>) -> Result<(), PodmanError> {
+    if let Some(b) = state.build_task.lock().await.take() {
+        b.handle.abort(); // kill_on_drop termina podman
+        let _ = tokio::fs::remove_dir_all(&b.dir).await;
+    }
+    Ok(())
 }

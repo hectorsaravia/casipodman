@@ -1,5 +1,5 @@
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from "vue-router";
-import { Box, FileCode, HardDrive, Layers, Search } from "@lucide/vue";
+import { Box, FileCode, Hammer, HardDrive, Layers, Search } from "@lucide/vue";
 
 // Las vistas principales; App.vue construye la barra lateral a partir de su `meta`.
 export const mainRoutes = [
@@ -8,6 +8,7 @@ export const mainRoutes = [
   { path: "/volumes", name: "volumes", component: () => import("./views/VolumesView.vue"), meta: { label: "Volúmenes", icon: HardDrive } },
   { path: "/search", name: "search", component: () => import("./views/SearchView.vue"), meta: { label: "Buscar", icon: Search } },
   { path: "/files", name: "files", component: () => import("./views/FileViewerView.vue"), meta: { label: "Archivos", icon: FileCode } },
+  { path: "/build", name: "build", component: () => import("./views/BuildView.vue"), meta: { label: "Construir", icon: Hammer } },
 ] satisfies RouteRecordRaw[];
 
 // Historial con hash: no depende de que el servidor del WebView resuelva rutas.

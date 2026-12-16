@@ -117,9 +117,32 @@ pub fn image_history_command(id: &str) -> PodmanCommand {
     PodmanCommand::new(["image", "history", "--no-trunc", "--format", "json", "--", id])
 }
 
+/// `podman build` con un Containerfile y un contexto explícitos.
+/// `iidfile` recibe el ID de la imagen al terminar.
+pub fn image_build_command(file: &str, context: &str, tag: Option<&str>, iidfile: Option<&str>) -> PodmanCommand {
+    let mut args: Vec<String> = vec!["build".into(), "--file".into(), file.into()];
+    if let Some(iid) = iidfile {
+        args.extend(["--iidfile".into(), iid.into()]);
+    }
+    if let Some(tag) = tag.filter(|t| !t.is_empty()) {
+        args.extend(["--tag".into(), tag.into()]);
+    }
+    args.extend(["--".into(), context.into()]);
+    PodmanCommand { args }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_args() {
+        assert_eq!(
+            image_build_command("Containerfile", ".", Some("localhost/app:1"), None).to_display_string(),
+            "podman build --file Containerfile --tag localhost/app:1 -- ."
+        );
+        assert_eq!(image_build_command("C", "ctx", Some(""), Some("iid")).args, ["build", "--file", "C", "--iidfile", "iid", "--", "ctx"]);
+    }
 
     #[test]
     fn image_commands() {

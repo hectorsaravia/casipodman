@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { RouterLink } from "vue-router";
+import { Hammer } from "@lucide/vue";
 import { ref } from "vue";
 import { searchImages, errorMessage } from "../api/podman";
 import type { SearchResult } from "../types/podman";
@@ -45,16 +48,21 @@ async function search() {
     </div>
     <p v-if="error" class="err">{{ error }}</p>
     <table>
-      <thead><tr><th>Nombre</th><th>Descripción</th><th>Estrellas</th><th>Oficial</th></tr></thead>
+      <thead><tr><th>Nombre</th><th>Descripción</th><th>Estrellas</th><th>Oficial</th><th></th></tr></thead>
       <tbody>
         <tr v-for="r in results" :key="r.Name">
           <td>{{ r.Name }}</td>
           <td>{{ r.Description }}</td>
           <td>{{ r.Stars }}</td>
           <td>{{ r.Official ? "Sí" : "" }}</td>
+          <td class="text-right">
+            <Button as-child variant="outline" size="xs" title="Construir una imagen a partir de esta">
+              <RouterLink :to="{ name: 'build', query: { base: r.Name } }"><Hammer /> Construir</RouterLink>
+            </Button>
+          </td>
         </tr>
         <tr v-if="searched && !results.length && !error && !loading">
-          <td colspan="4" class="empty">Sin resultados.</td>
+          <td colspan="5" class="empty">Sin resultados.</td>
         </tr>
       </tbody>
     </table>

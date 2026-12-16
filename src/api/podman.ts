@@ -8,6 +8,8 @@ import type {
   PreviewKind,
   SearchResult,
   StatsEvent,
+  BuildEvent,
+  BuildRequest,
   SystemInfo,
   VolumeSummary,
 } from "../types/podman";
@@ -43,3 +45,11 @@ export function startStats(id: string, onEvent: (e: StatsEvent) => void): Promis
   return invoke<void>("start_stats", { id, onEvent: channel });
 }
 export const stopStats = (id: string) => invoke<void>("stop_stats", { id });
+
+/** Lanza `podman build`; la salida y el resultado llegan a `onEvent`. */
+export function startBuild(request: BuildRequest, onEvent: (e: BuildEvent) => void): Promise<void> {
+  const channel = new Channel<BuildEvent>();
+  channel.onmessage = onEvent;
+  return invoke<void>("start_build", { request, onEvent: channel });
+}
+export const cancelBuild = () => invoke<void>("cancel_build");

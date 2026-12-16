@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
-import { FileCode, FolderOpen, RefreshCw, X } from "@lucide/vue";
+import { FileCode, FolderOpen, Hammer, RefreshCw, X } from "@lucide/vue";
+import { RouterLink } from "vue-router";
 import { errorMessage, readTextFile } from "@/api/podman";
 import { languageFor, type CodeLanguage } from "@/lib/code-language";
 import CodePanel from "@/components/CodePanel.vue";
@@ -116,6 +117,11 @@ async function pick() {
               {{ l.label }}
             </Button>
           </div>
+          <Button v-if="language === 'containerfile'" as-child size="sm" class="ml-2">
+            <RouterLink :to="{ name: 'build', query: { file: path } }" title="Construir con la carpeta del archivo como contexto">
+              <Hammer /> Construir
+            </RouterLink>
+          </Button>
         </template>
       </CodePanel>
     </div>

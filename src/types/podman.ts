@@ -51,6 +51,7 @@ export type PreviewKind =
   | { kind: "kube" }
   | { kind: "image_inspect" }
   | { kind: "image_history" }
+  | { kind: "build"; tag?: string; context?: string }
   | { kind: "start_machine" }
   | { kind: "search" };
 
@@ -86,3 +87,13 @@ export type StatsEvent =
   | ({ kind: "sample" } & StatsSample)
   | { kind: "error"; message: string }
   | { kind: "end" };
+
+export interface BuildRequest {
+  containerfile: string;
+  tag?: string;
+  context?: string;
+}
+
+export type BuildEvent =
+  | { kind: "line"; text: string }
+  | { kind: "done"; success: boolean; image_id: string | null; error: string | null };
