@@ -3,13 +3,27 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { basicSetup } from "codemirror";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { HighlightStyle, syntaxHighlighting, foldable, foldEffect, unfoldAll } from "@codemirror/language";
+import {
+  HighlightStyle,
+  StreamLanguage,
+  syntaxHighlighting,
+  foldable,
+  foldEffect,
+  unfoldAll,
+} from "@codemirror/language";
 import { openSearchPanel } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
 import { json } from "@codemirror/lang-json";
+import { yaml } from "@codemirror/lang-yaml";
+import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
+import type { CodeLanguage } from "@/lib/code-language";
 
-// Lenguajes disponibles; YAML y Containerfile se añadirán aquí.
-export type CodeLanguage = "json" | "text";
+const languages: Record<CodeLanguage, () => Extension[]> = {
+  json: () => [json()],
+  yaml: () => [yaml()],
+  containerfile: () => [StreamLanguage.define(dockerFile)],
+  text: () => [],
+};
 
 const props = withDefaults(defineProps<{ value: string; language?: CodeLanguage; readonly?: boolean }>(), {
   language: "text",
@@ -25,7 +39,8 @@ const highlight = HighlightStyle.define([
   { tag: t.string, color: "var(--syntax-string)" },
   { tag: t.number, color: "var(--syntax-number)" },
   { tag: [t.bool, t.null], color: "var(--syntax-keyword)" },
-  { tag: [t.keyword, t.operatorKeyword], color: "var(--syntax-keyword)" },
+  { tag: [t.keyword, t.operatorKeyword, t.meta, t.labelName, t.typeName], color: "var(--syntax-keyword)" },
+  { tag: t.invalid, color: "var(--destructive)" },
   { tag: t.comment, color: "var(--muted-foreground)", fontStyle: "italic" },
   { tag: [t.punctuation, t.separator, t.bracket], color: "var(--muted-foreground)" },
 ]);
@@ -88,7 +103,7 @@ const phrases = EditorState.phrases.of({
 });
 
 function extensions(): Extension[] {
-  const lang = props.language === "json" ? [json()] : [];
+  const lang = languages[props.language]();
   return [
     basicSetup,
     phrases,

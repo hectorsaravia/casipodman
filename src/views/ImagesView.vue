@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Button } from "@/components/ui/button";
 import { ref, onMounted } from "vue";
+import { RouterLink } from "vue-router";
 import { listImages, errorMessage } from "../api/podman";
 import type { ImageSummary } from "../types/podman";
 
@@ -28,7 +29,11 @@ onMounted(refresh);
       <thead><tr><th>Etiquetas</th><th>ID</th><th>Tamaño</th><th>Creada</th></tr></thead>
       <tbody>
         <tr v-for="i in images" :key="i.Id">
-          <td>{{ i.RepoTags?.join(", ") || "<none>" }}</td>
+          <td>
+            <RouterLink :to="{ name: 'image', params: { id: i.Id } }" class="font-medium hover:underline">
+              {{ i.RepoTags?.join(", ") || "<none>" }}
+            </RouterLink>
+          </td>
           <td>{{ i.Id.slice(0, 12) }}</td>
           <td>{{ mb(i.Size) }}</td>
           <td>{{ new Date(i.Created * 1000).toLocaleString() }}</td>

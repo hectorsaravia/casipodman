@@ -11,7 +11,11 @@ use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
 use crate::podman::cli::{build_command, CliBackend};
-use crate::podman::command::{inspect_command, logs_command, search_command, stats_command, ContainerAction};
+use crate::podman::command::{
+    image_history_command, image_inspect_command, inspect_command, kube_generate_command, logs_command,
+    search_command, stats_command, ContainerAction,
+};
+use crate::podman::containerfile;
 use crate::podman::models::{ContainerSummary, ImageSummary, SearchResult, StatsSample, SystemInfo, VolumeSummary};
 use crate::podman::{PodmanBackend, PodmanError};
 
@@ -73,6 +77,9 @@ pub enum PreviewKind {
     Logs { follow: bool },
     Inspect,
     Stats,
+    Kube,
+    ImageInspect,
+    ImageHistory,
     StartMachine,
     Search,
 }
@@ -86,6 +93,9 @@ pub fn preview_command(kind: PreviewKind, target: Option<String>) -> String {
         PreviewKind::Logs { follow } => logs_command(&t, follow, 500).to_display_string(),
         PreviewKind::Inspect => inspect_command(&t).to_display_string(),
         PreviewKind::Stats => stats_command(&t, STATS_INTERVAL_SECS).to_display_string(),
+        PreviewKind::Kube => kube_generate_command(&t).to_display_string(),
+        PreviewKind::ImageInspect => image_inspect_command(&t).to_display_string(),
+        PreviewKind::ImageHistory => image_history_command(&t).to_display_string(),
         PreviewKind::StartMachine => "podman machine start".to_string(),
         PreviewKind::Search => search_command(&t).to_display_string(),
     }
@@ -209,4 +219,38 @@ async fn stop_stats_inner(state: &AppState, id: &str) {
 pub async fn stop_stats(state: State<'_, AppState>, id: String) -> Result<(), PodmanError> {
     stop_stats_inner(&state, &id).await;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn kube_generate(state: State<'_, AppState>, id: String) -> Result<String, PodmanError> {
+    state.backend.kube_generate(&id).await
+}
+
+#[tauri::command]
+pub async fn inspect_image(state: State<'_, AppState>, id: String) -> Result<Box<RawValue>, PodmanError> {
+    state.backend.inspect_image(&id).await
+}
+
+/// Containerfile aproximado, reconstruido desde el historial de capas.
+#[tauri::command]
+pub async fn image_containerfile(state: State<'_, AppState>, id: String) -> Result<String, PodmanError> {
+    let history = state.backend.image_history(&id).await?;
+    Ok(containerfile::reconstruct(&id, &history))
+}
+
+/// Tamaño máximo de un archivo de texto que se abre en el visor.
+const MAX_TEXT_FILE: u64 = 2 * 1024 * 1024;
+
+/// Lee un archivo de texto elegido por el usuario (YAML, Containerfile…).
+#[tauri::command]
+pub async fn read_text_file(path: String) -> Result<String, String> {
+    let meta = tokio::fs::metadata(&path).await.map_err(|e| format!("No se pudo abrir {path}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{path} no es un archivo"));
+    }
+    if meta.len() > MAX_TEXT_FILE {
+        return Err(format!("El archivo es demasiado grande ({} KB, máximo {} KB)", meta.len() / 1024, MAX_TEXT_FILE / 1024));
+    }
+    let bytes = tokio::fs::read(&path).await.map_err(|e| format!("No se pudo leer {path}: {e}"))?;
+    String::from_utf8(bytes).map_err(|_| "El archivo no es texto UTF-8".to_string())
 }

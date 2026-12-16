@@ -104,9 +104,31 @@ pub fn stats_command(id: &str, interval_secs: u32) -> PodmanCommand {
     ])
 }
 
+/// YAML de Kubernetes (Pod) equivalente al contenedor.
+pub fn kube_generate_command(id: &str) -> PodmanCommand {
+    PodmanCommand::new(["kube", "generate", "--", id])
+}
+
+pub fn image_inspect_command(id: &str) -> PodmanCommand {
+    PodmanCommand::new(["image", "inspect", "--format", "json", "--", id])
+}
+
+pub fn image_history_command(id: &str) -> PodmanCommand {
+    PodmanCommand::new(["image", "history", "--no-trunc", "--format", "json", "--", id])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_commands() {
+        assert_eq!(kube_generate_command("web").to_display_string(), "podman kube generate -- web");
+        assert_eq!(
+            image_history_command("alpine:latest").to_display_string(),
+            "podman image history --no-trunc --format json -- alpine:latest"
+        );
+    }
 
     #[test]
     fn stats_args() {

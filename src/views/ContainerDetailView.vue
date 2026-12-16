@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { ArrowLeft, ChevronsDownUp, ChevronsUpDown, Copy, RefreshCw, Search } from "@lucide/vue";
-import { containerAction, errorMessage, inspectContainer, previewCommand } from "@/api/podman";
+import { ArrowLeft, Copy, RefreshCw } from "@lucide/vue";
+import { containerAction, errorMessage, inspectContainer, kubeGenerate, previewCommand } from "@/api/podman";
 import type { ContainerAction, ContainerInspect } from "@/types/podman";
 import ActionButton from "@/components/ActionButton.vue";
 import LogsPanel from "@/components/LogsPanel.vue";
-import CodeViewer from "@/components/CodeViewer.vue";
+import CodePanel from "@/components/CodePanel.vue";
 import StatsChart from "@/components/StatsChart.vue";
 import { useContainerStats } from "@/composables/useContainerStats";
 import { bytes, bytesPerSec, percent } from "@/lib/format";
@@ -20,7 +20,7 @@ const route = useRoute();
 const router = useRouter();
 
 const id = computed(() => String(route.params.id));
-const tabs = ["summary", "stats", "logs", "inspect"] as const;
+const tabs = ["summary", "stats", "logs", "yaml", "inspect"] as const;
 type Tab = (typeof tabs)[number];
 // La pestaña vive en la URL (`/containers/:id/:tab`) para poder enlazarla.
 const tab = computed<Tab>({
@@ -32,7 +32,6 @@ const data = ref<ContainerInspect | null>(null);
 const error = ref("");
 const loading = ref(false);
 const busy = ref(false);
-const viewer = ref<InstanceType<typeof CodeViewer> | null>(null);
 
 const json = computed(() => (data.value ? JSON.stringify(data.value, null, 2) : ""));
 const name = computed(() => data.value?.Name.replace(/^\//, "") || id.value.slice(0, 12));
@@ -102,8 +101,28 @@ async function copy(text: string, what: string) {
   }
 }
 
-const copyInspectCommand = async () => copy(await previewCommand({ kind: "inspect" }, id.value), "Comando");
 const copyStatsCommand = async () => copy(await previewCommand({ kind: "stats" }, id.value), "Comando");
+
+// YAML de Kubernetes: se genera la primera vez que se abre la pestaña.
+const kube = reactive({ text: "", loading: false, error: "", for: "" });
+watch(
+  [tab, id],
+  async ([t, i]) => {
+    if (t !== "yaml" || kube.for === i || kube.loading) return;
+    kube.loading = true;
+    kube.error = "";
+    try {
+      kube.text = await kubeGenerate(i);
+      kube.for = i;
+    } catch (e) {
+      kube.text = "";
+      kube.error = errorMessage(e);
+    } finally {
+      kube.loading = false;
+    }
+  },
+  { immediate: true },
+);
 
 // Stats: se empiezan a recoger al abrir la pestaña y siguen mientras la vista esté abierta,
 // así el histórico no se pierde al cambiar de pestaña.
@@ -192,6 +211,7 @@ watch(id, load, { immediate: true });
         <TabsTrigger value="summary">Resumen</TabsTrigger>
         <TabsTrigger value="stats">Stats</TabsTrigger>
         <TabsTrigger value="logs">Logs</TabsTrigger>
+        <TabsTrigger value="yaml">YAML</TabsTrigger>
         <TabsTrigger value="inspect">Inspect</TabsTrigger>
       </TabsList>
 
@@ -282,18 +302,23 @@ watch(id, load, { immediate: true });
         <LogsPanel :id="id" :name="name" embedded />
       </TabsContent>
 
-      <TabsContent value="inspect" class="flex min-h-0 flex-col gap-2 p-4 pt-3">
-        <div class="flex items-center gap-1">
-          <Button variant="outline" size="sm" @click="viewer?.search()"><Search /> Buscar</Button>
-          <Button variant="outline" size="sm" @click="viewer?.foldAll()"><ChevronsDownUp /> Plegar todo</Button>
-          <Button variant="outline" size="sm" @click="viewer?.unfoldAll()"><ChevronsUpDown /> Desplegar todo</Button>
-          <span class="flex-1" />
-          <Button variant="ghost" size="sm" @click="copyInspectCommand"><Copy /> Comando</Button>
-          <Button variant="ghost" size="sm" @click="copy(json, 'JSON')"><Copy /> JSON</Button>
-        </div>
-        <div class="min-h-0 flex-1 overflow-hidden rounded-md border">
-          <CodeViewer ref="viewer" :value="json" language="json" />
-        </div>
+      <TabsContent value="yaml" class="min-h-0 p-4 pt-3">
+        <CodePanel
+          :value="kube.text"
+          language="yaml"
+          label="YAML"
+          :command="{ kind: { kind: 'kube' }, target: id }"
+          :loading="kube.loading"
+          :error="kube.error"
+        >
+          <template #actions>
+            <span class="ml-2 text-xs text-muted-foreground">Pod de Kubernetes equivalente (podman kube generate)</span>
+          </template>
+        </CodePanel>
+      </TabsContent>
+
+      <TabsContent value="inspect" class="min-h-0 p-4 pt-3">
+        <CodePanel :value="json" language="json" label="JSON" :command="{ kind: { kind: 'inspect' }, target: id }" />
       </TabsContent>
     </Tabs>
   </div>

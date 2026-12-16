@@ -20,6 +20,10 @@ export const listImages = () => invoke<ImageSummary[]>("list_images");
 export const listVolumes = () => invoke<VolumeSummary[]>("list_volumes");
 export const searchImages = (term: string) => invoke<SearchResult[]>("search_images", { term });
 export const inspectContainer = (id: string) => invoke<ContainerInspect>("inspect_container", { id });
+export const kubeGenerate = (id: string) => invoke<string>("kube_generate", { id });
+export const inspectImage = (id: string) => invoke<Record<string, unknown>>("inspect_image", { id });
+export const imageContainerfile = (id: string) => invoke<string>("image_containerfile", { id });
+export const readTextFile = (path: string) => invoke<string>("read_text_file", { path });
 export const previewCommand = (kind: PreviewKind, target?: string) =>
   invoke<string>("preview_command", { kind, target });
 

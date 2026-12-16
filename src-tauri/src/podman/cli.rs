@@ -5,7 +5,11 @@ use async_trait::async_trait;
 use serde_json::value::RawValue;
 use tokio::process::Command;
 
-use super::command::{inspect_command, search_command, ContainerAction, PodmanCommand};
+use super::command::{
+    image_history_command, image_inspect_command, inspect_command, kube_generate_command, search_command,
+    ContainerAction, PodmanCommand,
+};
+use super::containerfile::HistoryEntry;
 use super::models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
 use super::{PodmanBackend, PodmanError};
 
@@ -182,6 +186,22 @@ impl PodmanBackend for CliBackend {
             .into_iter()
             .next()
             .ok_or_else(|| PodmanError::CommandFailed(format!("no existe el contenedor {id}")))
+    }
+
+    async fn kube_generate(&self, id: &str) -> Result<String, PodmanError> {
+        self.run(&kube_generate_command(id)).await
+    }
+
+    async fn inspect_image(&self, id: &str) -> Result<Box<RawValue>, PodmanError> {
+        let items: Vec<Box<RawValue>> = self.run_cmd_json(&image_inspect_command(id)).await?;
+        items
+            .into_iter()
+            .next()
+            .ok_or_else(|| PodmanError::CommandFailed(format!("no existe la imagen {id}")))
+    }
+
+    async fn image_history(&self, id: &str) -> Result<Vec<HistoryEntry>, PodmanError> {
+        self.run_cmd_json(&image_history_command(id)).await
     }
 }
 

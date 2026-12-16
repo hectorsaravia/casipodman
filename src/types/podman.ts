@@ -48,6 +48,9 @@ export type PreviewKind =
   | { kind: "logs"; follow: boolean }
   | { kind: "inspect" }
   | { kind: "stats" }
+  | { kind: "kube" }
+  | { kind: "image_inspect" }
+  | { kind: "image_history" }
   | { kind: "start_machine" }
   | { kind: "search" };
 
