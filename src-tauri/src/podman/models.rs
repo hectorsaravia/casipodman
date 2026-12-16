@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -78,6 +80,68 @@ pub struct SystemInfo {
     pub version: String,
 }
 
+/// Una muestra de `podman stats` (ver `STATS_TEMPLATE`). Contadores en crudo:
+/// bytes acumulados para red y disco, CPU en porcentaje.
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
+pub struct StatsSample {
+    /// Milisegundos desde la época Unix, puesto al recibir la línea.
+    pub ts: u64,
+    pub cpu: f64,
+    pub mem_usage: u64,
+    pub mem_limit: u64,
+    /// Suma de todas las interfaces de red.
+    pub net_in: u64,
+    pub net_out: u64,
+    pub block_in: u64,
+    pub block_out: u64,
+    pub pids: u64,
+}
+
+/// La línea tal como la imprime la plantilla; la red llega por interfaz.
+#[derive(Deserialize)]
+struct RawStats {
+    cpu: f64,
+    mem_usage: u64,
+    mem_limit: u64,
+    #[serde(default)]
+    net: Option<HashMap<String, RawNetStats>>,
+    block_in: u64,
+    block_out: u64,
+    pids: u64,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RawNetStats {
+    #[serde(alias = "RxBytes")]
+    rx_bytes: u64,
+    #[serde(alias = "TxBytes")]
+    tx_bytes: u64,
+}
+
+impl StatsSample {
+    /// Interpreta una línea de salida; `None` si no es una muestra (cabeceras, vacías…).
+    pub fn parse_line(line: &str) -> Option<Self> {
+        let line = line.trim();
+        if !line.starts_with('{') {
+            return None;
+        }
+        let raw: RawStats = serde_json::from_str(line).ok()?;
+        let net = raw.net.unwrap_or_default();
+        Some(Self {
+            ts: 0,
+            cpu: raw.cpu,
+            mem_usage: raw.mem_usage,
+            mem_limit: raw.mem_limit,
+            net_in: net.values().map(|n| n.rx_bytes).sum(),
+            net_out: net.values().map(|n| n.tx_bytes).sum(),
+            block_in: raw.block_in,
+            block_out: raw.block_out,
+            pids: raw.pids,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,6 +153,23 @@ mod tests {
         assert_eq!(v[0].names.as_ref().unwrap()[0], "web");
         assert_eq!(v[0].ports.as_ref().unwrap()[0].host_port, 8080);
         assert!(v[1].names.is_none());
+    }
+
+    #[test]
+    fn parses_stats_line() {
+        // Go imprime floats pequeños en notación científica.
+        let l = r#"{"cpu":1.5e-05,"mem_usage":1048576,"mem_limit":8589934592,"net":{"eth0":{"RxBytes":10,"TxBytes":20,"RxPackets":1},"eth1":{"RxBytes":5,"TxBytes":1}},"block_in":0,"block_out":4096,"pids":3}"#;
+        let s = StatsSample::parse_line(l).unwrap();
+        assert_eq!(s.mem_usage, 1_048_576);
+        assert_eq!((s.net_in, s.net_out), (15, 21));
+        assert_eq!(s.pids, 3);
+        assert!(s.cpu > 0.0);
+        // Sin red (p. ej. --network none) el mapa llega como null.
+        let l = r#"{"cpu":0,"mem_usage":1,"mem_limit":2,"net":null,"block_in":0,"block_out":0,"pids":1}"#;
+        assert_eq!(StatsSample::parse_line(l).unwrap().net_in, 0);
+        assert!(StatsSample::parse_line("ID NAME CPU %").is_none());
+        assert!(StatsSample::parse_line("").is_none());
+        assert!(StatsSample::parse_line(r#"{"cpu":NaN}"#).is_none());
     }
 
     #[test]

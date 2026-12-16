@@ -47,6 +47,7 @@ export type PreviewKind =
   | { kind: "container"; action: ContainerAction }
   | { kind: "logs"; follow: boolean }
   | { kind: "inspect" }
+  | { kind: "stats" }
   | { kind: "start_machine" }
   | { kind: "search" };
 
@@ -64,3 +65,21 @@ export interface ContainerInspect {
   Mounts?: { Type?: string; Name?: string; Source?: string; Destination?: string; RW?: boolean }[] | null;
   [key: string]: unknown;
 }
+
+/** Muestra de `podman stats`: contadores acumulados (bytes) y CPU en %. */
+export interface StatsSample {
+  ts: number;
+  cpu: number;
+  mem_usage: number;
+  mem_limit: number;
+  net_in: number;
+  net_out: number;
+  block_in: number;
+  block_out: number;
+  pids: number;
+}
+
+export type StatsEvent =
+  | ({ kind: "sample" } & StatsSample)
+  | { kind: "error"; message: string }
+  | { kind: "end" };

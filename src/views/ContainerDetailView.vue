@@ -9,6 +9,9 @@ import type { ContainerAction, ContainerInspect } from "@/types/podman";
 import ActionButton from "@/components/ActionButton.vue";
 import LogsPanel from "@/components/LogsPanel.vue";
 import CodeViewer from "@/components/CodeViewer.vue";
+import StatsChart from "@/components/StatsChart.vue";
+import { useContainerStats } from "@/composables/useContainerStats";
+import { bytes, bytesPerSec, percent } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -17,7 +20,7 @@ const route = useRoute();
 const router = useRouter();
 
 const id = computed(() => String(route.params.id));
-const tabs = ["summary", "logs", "inspect"] as const;
+const tabs = ["summary", "stats", "logs", "inspect"] as const;
 type Tab = (typeof tabs)[number];
 // La pestaña vive en la URL (`/containers/:id/:tab`) para poder enlazarla.
 const tab = computed<Tab>({
@@ -99,6 +102,44 @@ async function copy(text: string, what: string) {
 }
 
 const copyInspectCommand = async () => copy(await previewCommand({ kind: "inspect" }, id.value), "Comando");
+const copyStatsCommand = async () => copy(await previewCommand({ kind: "stats" }, id.value), "Comando");
+
+// Stats: se empiezan a recoger al abrir la pestaña y siguen mientras la vista esté abierta,
+// así el histórico no se pierde al cambiar de pestaña.
+const stats = useContainerStats(id);
+watch(
+  [tab, running, id],
+  ([t, r]) => {
+    if (t === "stats" && r) stats.start();
+    else if (!r) stats.stop();
+  },
+  { immediate: true },
+);
+const s = stats.latest;
+const memPct = computed(() => (s.value && s.value.mem_limit ? (s.value.mem_usage / s.value.mem_limit) * 100 : 0));
+const charts = computed(() => {
+  const d = stats.series.value;
+  return [
+    { title: "CPU", format: percent, series: [{ label: "uso", values: d.cpu, color: "--series-1" }] },
+    { title: "Memoria", format: bytes, series: [{ label: "uso", values: d.mem, color: "--series-1" }] },
+    {
+      title: "Red",
+      format: bytesPerSec,
+      series: [
+        { label: "recibido", values: d.netIn, color: "--series-1" },
+        { label: "enviado", values: d.netOut, color: "--series-2" },
+      ],
+    },
+    {
+      title: "Disco",
+      format: bytesPerSec,
+      series: [
+        { label: "lectura", values: d.blockIn, color: "--series-1" },
+        { label: "escritura", values: d.blockOut, color: "--series-2" },
+      ],
+    },
+  ];
+});
 
 watch(id, load, { immediate: true });
 </script>
@@ -148,6 +189,7 @@ watch(id, load, { immediate: true });
     <Tabs v-if="data" v-model="tab" class="min-h-0 flex-1 gap-0">
       <TabsList class="mx-4 mt-3">
         <TabsTrigger value="summary">Resumen</TabsTrigger>
+        <TabsTrigger value="stats">Stats</TabsTrigger>
         <TabsTrigger value="logs">Logs</TabsTrigger>
         <TabsTrigger value="inspect">Inspect</TabsTrigger>
       </TabsList>
@@ -172,6 +214,67 @@ watch(id, load, { immediate: true });
             <span v-if="!data.Mounts?.length">—</span>
           </dd>
         </dl>
+      </TabsContent>
+
+      <TabsContent value="stats" class="min-h-0 overflow-auto p-4 pt-3">
+        <div v-if="!running" class="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+          El contenedor no está en ejecución. Inícialo para ver su consumo.
+        </div>
+        <template v-else>
+          <p v-if="stats.error.value" class="mb-3 text-sm text-destructive">{{ stats.error.value }}</p>
+          <div class="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
+            <span class="relative flex size-2">
+              <span v-if="stats.active.value" class="absolute inline-flex size-full animate-ping rounded-full bg-green-500 opacity-60" />
+              <span class="relative inline-flex size-2 rounded-full" :class="stats.active.value ? 'bg-green-500' : 'bg-muted-foreground'" />
+            </span>
+            {{ stats.active.value ? (s ? "En vivo, cada 2 s · últimos 5 min" : "Esperando la primera muestra…") : "Detenido" }}
+            <span class="flex-1" />
+            <Button variant="ghost" size="sm" @click="copyStatsCommand"><Copy /> Comando</Button>
+          </div>
+
+          <!-- Valores actuales -->
+          <div class="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div class="rounded-lg border p-3">
+              <div class="text-xs text-muted-foreground">CPU</div>
+              <div class="text-2xl font-semibold tabular-nums">{{ s ? percent(s.cpu) : "—" }}</div>
+            </div>
+            <div class="rounded-lg border p-3">
+              <div class="text-xs text-muted-foreground">Memoria</div>
+              <div class="text-2xl font-semibold tabular-nums">{{ s ? bytes(s.mem_usage) : "—" }}</div>
+              <div v-if="s" class="mt-2">
+                <div class="h-1.5 overflow-hidden rounded-full bg-muted">
+                  <div class="h-full rounded-full bg-(--series-1)" :style="{ width: `${Math.min(memPct, 100)}%` }" />
+                </div>
+                <div class="mt-1 text-xs text-muted-foreground tabular-nums">
+                  {{ percent(memPct) }} de {{ bytes(s.mem_limit) }}
+                </div>
+              </div>
+            </div>
+            <div class="rounded-lg border p-3">
+              <div class="text-xs text-muted-foreground">Red (total)</div>
+              <div class="mt-1 text-sm tabular-nums">↓ {{ s ? bytes(s.net_in) : "—" }}</div>
+              <div class="text-sm tabular-nums">↑ {{ s ? bytes(s.net_out) : "—" }}</div>
+            </div>
+            <div class="rounded-lg border p-3">
+              <div class="text-xs text-muted-foreground">Procesos</div>
+              <div class="text-2xl font-semibold tabular-nums">{{ s ? s.pids : "—" }}</div>
+              <div v-if="s" class="text-xs text-muted-foreground tabular-nums">
+                Disco: {{ bytes(s.block_in) }} leídos · {{ bytes(s.block_out) }} escritos
+              </div>
+            </div>
+          </div>
+
+          <div class="grid gap-3 xl:grid-cols-2">
+            <StatsChart
+              v-for="c in charts"
+              :key="c.title"
+              :title="c.title"
+              :t="stats.series.value.t"
+              :series="c.series"
+              :format="c.format"
+            />
+          </div>
+        </template>
       </TabsContent>
 
       <TabsContent value="logs" class="min-h-0 pt-3">

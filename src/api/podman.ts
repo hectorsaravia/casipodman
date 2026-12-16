@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   ContainerAction,
@@ -7,6 +7,7 @@ import type {
   ImageSummary,
   PreviewKind,
   SearchResult,
+  StatsEvent,
   SystemInfo,
   VolumeSummary,
 } from "../types/podman";
@@ -30,3 +31,11 @@ export const onLogEnd = (id: string, cb: () => void): Promise<UnlistenFn> =>
   listen(`logs://${id}/end`, () => cb());
 
 export const errorMessage = (e: unknown): string => (typeof e === "string" ? e : String(e));
+
+/** Arranca `podman stats` en continuo; cada evento llega a `onEvent` por un canal propio. */
+export function startStats(id: string, onEvent: (e: StatsEvent) => void): Promise<void> {
+  const channel = new Channel<StatsEvent>();
+  channel.onmessage = onEvent;
+  return invoke<void>("start_stats", { id, onEvent: channel });
+}
+export const stopStats = (id: string) => invoke<void>("stop_stats", { id });

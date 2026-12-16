@@ -151,3 +151,13 @@ html { font-size: 14px; }
   --syntax-number: oklch(0.8 0.13 75);
   --syntax-keyword: oklch(0.75 0.15 330);
 }
+
+/* Series de las gráficas (paleta categórica validada: azul, naranja) */
+:root {
+  --series-1: #257de0;
+  --series-2: #f47230;
+}
+.dark {
+  --series-1: #338ced;
+  --series-2: #e76624;
+}

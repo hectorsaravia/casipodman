@@ -18,6 +18,8 @@ pub fn run() {
             commands::preview_command,
             commands::start_logs,
             commands::stop_logs,
+            commands::start_stats,
+            commands::stop_stats,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
