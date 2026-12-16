@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button } from "@/components/ui/button";
 import { ref, onMounted } from "vue";
 import { listImages, errorMessage } from "../api/podman";
 import type { ImageSummary } from "../types/podman";
@@ -21,7 +22,7 @@ onMounted(refresh);
 
 <template>
   <div class="view">
-    <div class="toolbar"><h2>Imágenes</h2><button @click="refresh">Actualizar</button></div>
+    <div class="toolbar"><h2>Imágenes</h2><Button variant="outline" size="sm" @click="refresh">Actualizar</Button></div>
     <p v-if="error" class="err">{{ error }}</p>
     <table>
       <thead><tr><th>Etiquetas</th><th>ID</th><th>Tamaño</th><th>Creada</th></tr></thead>

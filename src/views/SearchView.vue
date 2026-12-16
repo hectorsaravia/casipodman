@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Input } from "@/components/ui/input";
 import { ref } from "vue";
 import { searchImages, errorMessage } from "../api/podman";
 import type { SearchResult } from "../types/podman";
@@ -32,7 +33,7 @@ async function search() {
     <div class="toolbar">
       <h2>Buscar imágenes</h2>
       <div class="search">
-        <input v-model="term" placeholder="p. ej. nginx" aria-label="Término de búsqueda" @keyup.enter="search" />
+        <Input v-model="term" class="h-7 w-56" placeholder="p. ej. nginx" aria-label="Término de búsqueda" @keyup.enter="search" />
         <ActionButton
           :label="loading ? 'Buscando…' : 'Buscar'"
           :kind="{ kind: 'search' }"
@@ -64,7 +65,6 @@ async function search() {
 .view { padding: 0 16px; overflow: auto; height: 100%; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .search { display: flex; gap: 8px; align-items: center; }
-input { font: inherit; padding: 3px 8px; border: 1px solid #8884; border-radius: 5px; background: transparent; color: inherit; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #8883; }
 .empty { text-align: center; color: #888; }

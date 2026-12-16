@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button } from "@/components/ui/button";
 import { ref, nextTick, onMounted, onBeforeUnmount } from "vue";
 import { startLogs, stopLogs, onLogLine, onLogEnd } from "../api/podman";
 import ActionButton from "./ActionButton.vue";
@@ -50,7 +51,7 @@ onBeforeUnmount(() => {
       <strong>Logs: {{ name }}</strong>
       <label><input type="checkbox" v-model="follow" @change="begin" /> Seguir</label>
       <ActionButton label="Reiniciar" :kind="{ kind: 'logs', follow }" :target="id" @run="begin" />
-      <button @click="emit('close')">Cerrar</button>
+      <Button variant="ghost" size="sm" @click="emit('close')">Cerrar</Button>
     </header>
     <p v-if="error" class="err">{{ error }}</p>
     <pre ref="box">{{ lines.join("\n") }}</pre>
