@@ -62,6 +62,8 @@ export interface ContainerInspect {
   Created: string;
   ImageName?: string;
   Image?: string;
+  /** ID del pod al que pertenece; vacío si no está en ninguno. */
+  Pod?: string;
   State?: { Status?: string; Running?: boolean; StartedAt?: string; FinishedAt?: string; ExitCode?: number };
   Config?: { Cmd?: string[] | null; Entrypoint?: string[] | string | null; WorkingDir?: string };
   HostConfig?: { RestartPolicy?: { Name?: string } };
