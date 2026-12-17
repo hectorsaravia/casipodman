@@ -4,16 +4,17 @@ import { RouterLink, useRoute } from "vue-router";
 import { toast } from "vue-sonner";
 import { open } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { CircleCheck, CircleX, Copy, FolderOpen, Hammer, Loader2, Square, X } from "@lucide/vue";
+import { CircleCheck, CircleX, Copy, FolderOpen, Hammer, Loader2, Plus, Square, X } from "@lucide/vue";
 import { errorMessage, previewCommand, readTextFile } from "@/api/podman";
 import { useBuild } from "@/composables/useBuild";
 import CodeViewer from "@/components/CodeViewer.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 
 const route = useRoute();
-const { state, start, cancel } = useBuild();
+const { state, options, start, cancel } = useBuild();
 const running = computed(() => state.phase === "running");
 
 // Nombre de imagen válido para --tag: minúsculas, dígitos y . _ - / : (sin mayúsculas).
@@ -21,7 +22,24 @@ const TAG_RE = /^[a-z0-9]+([._\-/:][a-z0-9]+)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127
 const tagError = computed(() =>
   state.tag.trim() && !TAG_RE.test(state.tag.trim()) ? "Usa minúsculas, números y . _ - / : (p. ej. localhost/mi-app:1.0)" : "",
 );
-const canBuild = computed(() => !running.value && state.containerfile.trim() && !tagError.value);
+// Nombre de ARG: letra o _ seguida de letras, dígitos o _ (lo mismo que valida el backend).
+const ARG_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Error de cada fila de --build-arg (vacío si es válida; las filas en blanco se ignoran). */
+const argErrors = computed(() =>
+  state.buildArgs.map((a, i) => {
+    const name = a.name.trim();
+    if (!name) return a.value ? "Falta el nombre" : "";
+    if (!ARG_RE.test(name)) return "Usa letras, números y _ (sin empezar por número)";
+    const first = state.buildArgs.findIndex((b) => b.name.trim() === name);
+    return first !== i ? "Nombre repetido" : "";
+  }),
+);
+const hasArgErrors = computed(() => argErrors.value.some(Boolean));
+const canBuild = computed(() => !running.value && state.containerfile.trim() && !tagError.value && !hasArgErrors.value);
+
+function addArg() {
+  state.buildArgs.push({ name: "", value: "" });
+}
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const dirName = (p: string) => p.replace(/[\\/][^\\/]*$/, "");
@@ -74,7 +92,7 @@ async function pickContext() {
 
 async function copyCommand() {
   try {
-    const cmd = await previewCommand({ kind: "build", tag: state.tag.trim() || undefined, context: state.context.trim() || undefined });
+    const cmd = await previewCommand({ kind: "build", context: state.context.trim() || undefined, options: options() });
     await writeText(cmd);
     toast.success("Comando copiado", { description: "Ejecútalo junto al Containerfile guardado en disco." });
   } catch (e) {
@@ -158,6 +176,39 @@ const elapsed = computed(() => {
           <Input v-model="state.context" class="h-8 font-mono text-xs" placeholder="Ninguna: contexto vacío" :disabled="running" aria-label="Carpeta de contexto" />
           <Button variant="outline" size="icon" class="size-8" aria-label="Elegir carpeta" :disabled="running" @click="pickContext"><FolderOpen /></Button>
           <Button v-if="state.context" variant="ghost" size="icon" class="size-8" aria-label="Quitar carpeta" :disabled="running" @click="state.context = ''"><X /></Button>
+        </div>
+      </div>
+      <div class="grid gap-1 text-sm md:col-span-2">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span class="text-xs text-muted-foreground">Argumentos de construcción (--build-arg)</span>
+          <Button variant="ghost" size="xs" :disabled="running" @click="addArg"><Plus /> Añadir</Button>
+          <span class="flex-1" />
+          <label class="flex items-center gap-2 text-xs" title="Vuelve a ejecutar todos los pasos sin reutilizar capas en caché">
+            <Checkbox :model-value="state.noCache" :disabled="running" @update:model-value="(v) => (state.noCache = v === true)" />
+            Sin caché (--no-cache)
+          </label>
+        </div>
+        <div v-for="(arg, i) in state.buildArgs" :key="i" class="grid gap-0.5">
+          <div class="flex items-center gap-1">
+            <Input
+              v-model="arg.name"
+              class="h-8 w-56 font-mono text-xs"
+              placeholder="NOMBRE"
+              :disabled="running"
+              :aria-invalid="!!argErrors[i]"
+              :aria-label="`Nombre del argumento ${i + 1}`"
+            />
+            <span class="px-1 font-mono text-muted-foreground">=</span>
+            <Input
+              v-model="arg.value"
+              class="h-8 flex-1 font-mono text-xs"
+              placeholder="valor (vacío = cadena vacía)"
+              :disabled="running"
+              :aria-label="`Valor del argumento ${i + 1}`"
+            />
+            <Button variant="ghost" size="icon" class="size-8" :aria-label="`Quitar argumento ${i + 1}`" :disabled="running" @click="state.buildArgs.splice(i, 1)"><X /></Button>
+          </div>
+          <span v-if="argErrors[i]" class="text-xs text-destructive">{{ argErrors[i] }}</span>
         </div>
       </div>
     </div>

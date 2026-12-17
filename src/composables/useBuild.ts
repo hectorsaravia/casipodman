@@ -1,5 +1,6 @@
 import { reactive, readonly } from "vue";
 import { cancelBuild, errorMessage, startBuild } from "@/api/podman";
+import type { BuildArg, BuildOptions } from "@/types/podman";
 
 export type BuildPhase = "idle" | "running" | "success" | "error" | "cancelled";
 
@@ -13,6 +14,9 @@ const state = reactive({
   containerfile: "",
   tag: "",
   context: "",
+  /** Filas de `--build-arg`; las que no tienen nombre se ignoran. */
+  buildArgs: [] as BuildArg[],
+  noCache: false,
   /** Origen del formulario (`base:…` o `file:…`), para no pisar ediciones al volver. */
   source: "",
   /** Ejecución. */
@@ -26,13 +30,24 @@ const state = reactive({
 
 let generation = 0;
 
+/** Opciones tal como las recibe el backend (para construir y para copiar el comando). */
+function options(): BuildOptions {
+  return {
+    tag: state.tag.trim() || undefined,
+    build_args: state.buildArgs
+      .filter((a) => a.name.trim())
+      .map((a) => ({ name: a.name.trim(), value: a.value })),
+    no_cache: state.noCache,
+  };
+}
+
 async function start() {
   if (state.phase === "running") return;
   const gen = ++generation;
   Object.assign(state, { phase: "running", lines: [], imageId: "", error: "", startedAt: Date.now(), finishedAt: 0 });
   try {
     await startBuild(
-      { containerfile: state.containerfile, tag: state.tag.trim() || undefined, context: state.context.trim() || undefined },
+      { containerfile: state.containerfile, context: state.context.trim() || undefined, options: options() },
       (e) => {
         if (gen !== generation) return;
         if (e.kind === "line") {
@@ -62,5 +77,5 @@ async function cancel() {
 }
 
 export function useBuild() {
-  return { state, status: readonly(state), start, cancel };
+  return { state, status: readonly(state), options, start, cancel };
 }
