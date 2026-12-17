@@ -104,11 +104,15 @@ async function copy(text: string, what: string) {
 const copyStatsCommand = async () => copy(await previewCommand({ kind: "stats" }, id.value), "Comando");
 
 // YAML de Kubernetes: se genera la primera vez que se abre la pestaña.
+// Podman no genera el YAML de un contenedor que forma parte de un pod
+// ("use generate on the pod itself"), así que en ese caso se genera el del pod.
+const pod = computed(() => data.value?.Pod || "");
+const kubeTarget = computed(() => (data.value ? pod.value || id.value : ""));
 const kube = reactive({ text: "", loading: false, error: "", for: "" });
 watch(
-  [tab, id],
+  [tab, kubeTarget],
   async ([t, i]) => {
-    if (t !== "yaml" || kube.for === i || kube.loading) return;
+    if (t !== "yaml" || !i || kube.for === i || kube.loading) return;
     kube.loading = true;
     kube.error = "";
     try {
@@ -307,12 +311,15 @@ watch(id, load, { immediate: true });
           :value="kube.text"
           language="yaml"
           label="YAML"
-          :command="{ kind: { kind: 'kube' }, target: id }"
+          :command="{ kind: { kind: 'kube' }, target: kubeTarget }"
           :loading="kube.loading"
           :error="kube.error"
         >
           <template #actions>
-            <span class="ml-2 text-xs text-muted-foreground">Pod de Kubernetes equivalente (podman kube generate)</span>
+            <span v-if="pod" class="ml-2 text-xs text-muted-foreground">
+              El contenedor pertenece al pod <span class="font-mono">{{ pod.slice(0, 12) }}</span>: se muestra el YAML del pod completo
+            </span>
+            <span v-else class="ml-2 text-xs text-muted-foreground">Pod de Kubernetes equivalente (podman kube generate)</span>
           </template>
         </CodePanel>
       </TabsContent>
