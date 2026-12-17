@@ -4,6 +4,23 @@ Interfaz visual ligera para ver y gestionar contenedores, imágenes y volúmenes
 
 Hecho con Rust, Tauri 2, Vue 3 y TypeScript.
 
+## Funciones
+
+- **Contenedores**: lista con filtro, mostrar u ocultar detenidos y refresco automático; acciones *start*, *stop*, *restart* y eliminar.
+- **Detalle de contenedor**, con pestañas:
+  - *Resumen*.
+  - *Stats*: CPU, memoria, red y disco en vivo, con gráficas.
+  - *Logs*: con seguimiento en vivo.
+  - *YAML*: Kubernetes generado con `podman kube generate` (si el contenedor está en un pod, se genera el del pod).
+  - *Inspect*: el JSON completo, con búsqueda y plegado.
+- **Imágenes**: lista y detalle con resumen, Containerfile reconstruido a partir del historial e *inspect*.
+- **Volúmenes**: lista.
+- **Buscar** imágenes en los registros (`podman search`) y construir una nueva a partir de cualquiera de ellas.
+- **Archivos**: abrir y ver archivos YAML, Containerfile/Dockerfile o JSON del disco, y construir desde ellos.
+- **Construir** imágenes con `podman build`, con salida en vivo y opción de cancelar.
+- **Copiar el comando**: cada acción ofrece copiar el comando `podman` exacto que ejecuta la app.
+- Avisa si Podman no está instalado o si `podman machine` está detenida (Windows).
+
 ## Descargas
 
 Descarga la última versión en **[Releases](https://github.com/hectorsaravia/casipodman/releases/latest)**:
@@ -35,8 +52,23 @@ pnpm install
 pnpm tauri dev
 ```
 
+Comprobaciones (las mismas que la CI):
+
+```bash
+pnpm build
+```
+
+```bash
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
 Documentación:
+- [Guía para contribuir y para agentes de código](AGENTS.md): estructura, arquitectura y convenciones
 - [Análisis y arquitectura](docs/ANALISIS.md)
 - [Cómo publicar una versión](docs/RELEASES.md)
 
 IDE recomendado: VS Code con las extensiones *Vue - Official*, *Tauri* y *rust-analyzer*.
+
+## Contribuir
+
+Todo cambio debe revisar si este `README.md` y [`AGENTS.md`](AGENTS.md) quedan desactualizados y, si es así, **actualizarlos en el mismo commit o PR**. El `README.md` describe qué hace la app y cómo usarla o compilarla; `AGENTS.md`, cómo está construida y cómo trabajar en el código. Más detalles en [AGENTS.md](AGENTS.md).

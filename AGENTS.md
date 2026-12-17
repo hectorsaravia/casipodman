@@ -1,0 +1,141 @@
+# AGENTS.md
+
+Guía para agentes de código (Claude Code, Codex, Copilot, etc.) y personas que trabajen en **Casipodman**: una interfaz visual para Podman, multiplataforma (Windows y Linux), hecha con Rust, Tauri 2, Vue 3 y TypeScript.
+
+> ## ⚠️ Regla obligatoria: mantener la documentación al día
+>
+> **Todo cambio debe revisar si `AGENTS.md` y `README.md` quedan desactualizados y, si es así, actualizarlos en el mismo commit o PR.** No es opcional ni una tarea para después.
+>
+> - **`README.md`** (para usuarios y quien llega al repo): actualízalo si cambian las funciones visibles, los requisitos, las descargas o instaladores, los pasos de instalación o desarrollo, o los enlaces a la documentación.
+> - **`AGENTS.md`** (para quien modifica el código): actualízalo si cambian la estructura de carpetas, la arquitectura, los comandos Tauri, las rutas o vistas, los scripts, las dependencias principales, las convenciones, los pasos de verificación o el proceso de releases.
+> - Si el cambio afecta a lo que describen `docs/ANALISIS.md` o `docs/RELEASES.md`, actualízalos también.
+> - Si después de revisarlo no hace falta tocar ninguno, no los cambies; pero la revisión siempre se hace.
+>
+> Un PR que deja estos archivos desactualizados está incompleto.
+
+## Stack
+
+| Capa | Tecnología |
+|---|---|
+| Backend | Rust (edición 2024, cargo ≥ 1.85), Tauri 2, tokio, serde, thiserror, async-trait |
+| Frontend | Vue 3 (`<script setup>`), TypeScript, Vite, vue-router (historial con hash) |
+| UI | shadcn-vue (estilo `reka-nova`, sobre reka-ui), Tailwind CSS v4, iconos `@lucide/vue`, toasts con vue-sonner |
+| Código y gráficas | CodeMirror 6 (JSON, YAML, Containerfile), uPlot para las gráficas de stats |
+| Plugins Tauri | opener, clipboard-manager, dialog |
+| Gestor de paquetes | **pnpm** (no uses npm ni yarn para instalar; `tauri.conf.json` llama a `pnpm`) |
+
+## Estructura
+
+```
+src/                         Frontend (Vue + TS)
+  main.ts, App.vue           Arranque y layout con barra lateral (se arma desde router.ts)
+  router.ts                  Rutas; `mainRoutes` define las entradas de la barra lateral
+  api/podman.ts              Único punto de llamada a Tauri (invoke / listen / Channel)
+  types/podman.ts            Tipos que reflejan los modelos serializados de Rust
+  views/                     Una vista por ruta (Containers, ContainerDetail, Images, ImageDetail,
+                             Volumes, Search, FileViewer, Build)
+  components/                Componentes propios (ActionButton, CodePanel, CodeViewer, LogsPanel, StatsChart)
+  components/ui/             Componentes generados por shadcn-vue (no editarlos a mano salvo necesidad)
+  composables/               Estado reutilizable (useBuild, useContainerStats)
+  lib/                       Utilidades (format, code-language, utils/cn)
+src-tauri/                   Backend (Rust + Tauri)
+  src/lib.rs                 Builder de Tauri, plugins y registro de comandos (generate_handler!)
+  src/commands.rs            Comandos Tauri expuestos al frontend y tareas en segundo plano
+  src/podman/mod.rs          `PodmanError` y el trait `PodmanBackend`
+  src/podman/cli.rs          `CliBackend`: ejecuta el binario `podman`
+  src/podman/command.rs      `PodmanCommand` y constructores de cada comando podman
+  src/podman/models.rs       Modelos deserializados del JSON de podman (+ tests con muestras)
+  src/podman/containerfile.rs Reconstrucción del Containerfile desde `podman image history`
+  capabilities/default.json  Permisos de Tauri (mínimos)
+  tauri.conf.json            Configuración, bundles y versión (lee ../package.json)
+scripts/version.mjs          Sincroniza y verifica la versión (package.json → Cargo.toml/Cargo.lock)
+docs/ANALISIS.md             Análisis, arquitectura y roadmap
+docs/RELEASES.md             Cómo publicar una versión
+.github/workflows/ci.yml     CI: `pnpm build` + `cargo test`
+.github/workflows/release.yml Releases de Linux y Windows al empujar un tag vX.Y.Z
+.github/release-body.md      Texto de descarga de cada release
+.agents/skills/, skills-lock.json  Skills para agentes (Vue, Vite, Tauri v2, TS, accesibilidad…)
+```
+
+## Arquitectura
+
+```
+Vue (views/components) ──► src/api/podman.ts ──invoke / listen / Channel──► commands.rs
+                                                                               │
+                                                     trait PodmanBackend ── CliBackend
+                                                                               │
+                                          `podman … --format json` (proceso hijo, args en vector, sin shell)
+```
+
+- **`PodmanCommand` es la única fuente de verdad**: la misma estructura se ejecuta y se muestra al usuario para copiarla (`to_display_string`). Cada acción nueva debe construir su comando en `podman/command.rs` y, si se muestra en la UI, exponerse en `preview_command` para que lo copiado sea exactamente lo que corre la app.
+- **Nunca se usa shell**: ids, nombres y rutas van como argumentos separados.
+- **Procesos hijos** se crean con `cli::build_command`, que en Windows añade `CREATE_NO_WINDOW` y en Linux limpia las variables que inyecta el AppImage (`LD_LIBRARY_PATH`, etc.). No crees `Command` de podman por otra vía.
+- **Binario**: `podman` del PATH; en Windows se prueba antes `C:\Program Files\RedHat\Podman\podman.exe`.
+- **Errores**: `PodmanError` (mensajes en español, se serializa como texto). Distingue podman ausente, podman sin responder (p. ej. `podman machine` detenida) y fallo del comando.
+- **Streaming**:
+  - Logs: tarea tokio por contenedor que emite eventos `logs://<id>` y `logs://<id>/end`; se cancela con `stop_logs`.
+  - Stats y build: `tauri::ipc::Channel` (`start_stats`/`stop_stats`, `start_build`/`cancel_build`).
+- **Modelos tolerantes**: campos opcionales con `#[serde(default)]`, porque el JSON de podman cambia entre versiones. Inspect de contenedor e imagen se devuelve como `RawValue` para conservar el orden de las claves.
+- **Fechas**: WebKit en Linux no acepta más de 3 decimales en fechas ISO; recórtalas antes de parsear en el frontend.
+
+### Comandos Tauri actuales
+
+`system_info`, `list_containers`, `container_action` (start/stop/restart/rm), `list_images`, `list_volumes`, `search_images`, `inspect_container`, `inspect_image`, `image_containerfile`, `kube_generate`, `preview_command`, `start_logs`, `stop_logs`, `start_stats`, `stop_stats`, `read_text_file`, `start_build`, `cancel_build`.
+
+Para añadir uno:
+1. Construye el `PodmanCommand` en `podman/command.rs` (con test de los argumentos).
+2. Si consulta datos, añádelo al trait `PodmanBackend` e impleméntalo en `CliBackend`; modelos nuevos en `models.rs` con un test usando una muestra real de JSON.
+3. Expón el `#[tauri::command]` en `commands.rs` y regístralo en `generate_handler!` de `lib.rs`.
+4. Añade el wrapper en `src/api/podman.ts` y los tipos en `src/types/podman.ts`.
+5. Si necesita un permiso nuevo de Tauri, añádelo en `capabilities/default.json` (mantenlo mínimo).
+6. Actualiza la lista de arriba en este archivo.
+
+### Rutas del frontend
+
+| Ruta | Vista |
+|---|---|
+| `/containers` | Lista de contenedores con acciones y refresco cada 4 s |
+| `/containers/:id/:tab?` | Detalle; pestañas `summary`, `stats`, `logs`, `yaml` (Kubernetes), `inspect` |
+| `/images` | Lista de imágenes |
+| `/images/:id/:tab?` | Detalle; pestañas `summary`, `containerfile`, `inspect` |
+| `/volumes` | Lista de volúmenes |
+| `/search` | `podman search` y construir a partir de una imagen |
+| `/files` | Abrir y ver archivos de texto (YAML, Containerfile/Dockerfile, JSON…) |
+| `/build` | `podman build` con salida en vivo (estado en `useBuild`, sobrevive a cambiar de vista) |
+
+Las rutas de `mainRoutes` generan la barra lateral a partir de su `meta` (`label`, `icon`).
+
+## Comandos de desarrollo
+
+```bash
+pnpm install                                   # dependencias
+pnpm tauri dev                                 # app en desarrollo (Vite en :1420 + Tauri)
+pnpm build                                     # vue-tsc --noEmit + vite build (genera dist/)
+cargo test --manifest-path src-tauri/Cargo.toml  # tests de Rust (requiere dist/: corre antes pnpm build)
+pnpm tauri build                               # instaladores locales
+```
+
+En Linux hacen falta `libwebkit2gtk-4.1-dev`, `libappindicator3-dev`, `librsvg2-dev` y `patchelf`.
+
+## Verificación antes de entregar
+
+Lo mismo que corre la CI (`.github/workflows/ci.yml`):
+
+1. `pnpm build` sin errores de tipos.
+2. `cargo test --manifest-path src-tauri/Cargo.toml` en verde.
+3. Si hay Podman disponible, probar el cambio contra Podman real (`pnpm tauri dev`).
+4. **Revisar y actualizar `AGENTS.md` y `README.md`** (ver la regla al inicio).
+
+## Convenciones
+
+- **Idioma**: interfaz, mensajes de error, comentarios, documentación y mensajes de commit en **español**.
+- **Commits**: estilo Conventional Commits en español (`feat: …`, `fix: …`, `test: …`, `chore: …`), con un cuerpo que explique el porqué cuando no sea obvio.
+- **Frontend**: Composition API con `<script setup lang="ts">`; alias `@/` → `src/`. Toda llamada a Tauri pasa por `src/api/podman.ts`. Componentes base con shadcn-vue (`pnpm exec shadcn-vue add <componente>`), colores desde las variables CSS de `src/style.css` (tema claro y oscuro).
+- **Backend**: funciones puras y testeables para construir comandos y parsear salidas; los tests viven en el mismo archivo (`#[cfg(test)]`).
+- **Transparencia**: toda acción de la UI que ejecute podman debe ofrecer copiar su comando equivalente.
+- **Multiplataforma**: cualquier cambio en procesos, rutas o entorno debe funcionar en Windows (con `podman machine`) y Linux (rootless). Usa `#[cfg(windows)]` / `#[cfg(target_os = "linux")]` cuando haga falta.
+- **Seguridad**: sin shell, acciones validadas contra listas cerradas (enums), capabilities mínimas. La CSP sigue en `null` y está pendiente de endurecer.
+
+## Versiones y releases
+
+La versión vive solo en `package.json`; `npm version X.Y.Z` sincroniza `Cargo.toml`/`Cargo.lock` mediante `scripts/version.mjs` y crea el tag. No edites la versión a mano en otros archivos. Detalles en [docs/RELEASES.md](docs/RELEASES.md).
