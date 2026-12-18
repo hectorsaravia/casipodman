@@ -17,7 +17,7 @@ Hecho con Rust, Tauri 2, Vue 3 y TypeScript.
 - **Volúmenes**: lista.
 - **Buscar** imágenes en los registros (`podman search`) y construir una nueva a partir de cualquiera de ellas.
 - **Archivos**: abrir y ver archivos YAML, Containerfile/Dockerfile o JSON del disco, y construir desde ellos.
-- **Construir** imágenes con `podman build`: etiqueta, carpeta de contexto, argumentos `--build-arg` y opción `--no-cache`, con salida en vivo y opción de cancelar.
+- **Construir** imágenes con `podman build`: etiqueta, carpeta de contexto, argumentos `--build-arg` y opción `--no-cache`, con salida en vivo y opción de cancelar. El Containerfile se puede guardar en disco (Ctrl+S) y el comando copiado apunta a ese archivo.
 - **Copiar el comando**: cada acción ofrece copiar el comando `podman` exacto que ejecuta la app.
 - Avisa si Podman no está instalado o si `podman machine` está detenida (Windows).
 

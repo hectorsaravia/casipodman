@@ -75,13 +75,13 @@ Vue (views/components) ──► src/api/podman.ts ──invoke / listen / Chann
 - **Streaming**:
   - Logs: tarea tokio por contenedor que emite eventos `logs://<id>` y `logs://<id>/end`; se cancela con `stop_logs`.
   - Stats y build: `tauri::ipc::Channel` (`start_stats`/`stop_stats`, `start_build`/`cancel_build`).
-- **Opciones de build**: `BuildOptions` (`podman/command.rs`: etiqueta, `--build-arg`, `--no-cache`) la comparten `start_build` y `preview_command`, así que el comando copiado lleva las mismas opciones. Una opción nueva de `podman build` se añade ahí (con test), en `BuildOptions` de `src/types/podman.ts` y en `options()` de `useBuild`. `start_build` valida los nombres de `--build-arg` (`BuildOptions::validate`) y la vista repite la validación.
+- **Opciones de build**: `BuildOptions` (`podman/command.rs`: etiqueta, `--build-arg`, `--no-cache`) la comparten `start_build` y `preview_command`, así que el comando copiado lleva las mismas opciones; si el Containerfile está guardado, `preview_command` recibe su ruta (`file`) para usarla en `--file`. Una opción nueva de `podman build` se añade ahí (con test), en `BuildOptions` de `src/types/podman.ts` y en `options()` de `useBuild`. `start_build` valida los nombres de `--build-arg` (`BuildOptions::validate`) y la vista repite la validación.
 - **Modelos tolerantes**: campos opcionales con `#[serde(default)]`, porque el JSON de podman cambia entre versiones. Inspect de contenedor e imagen se devuelve como `RawValue` para conservar el orden de las claves.
 - **Fechas**: WebKit en Linux no acepta más de 3 decimales en fechas ISO; recórtalas antes de parsear en el frontend.
 
 ### Comandos Tauri actuales
 
-`system_info`, `list_containers`, `container_action` (start/stop/restart/rm), `list_images`, `list_volumes`, `search_images`, `inspect_container`, `inspect_image`, `image_containerfile`, `kube_generate`, `preview_command`, `start_logs`, `stop_logs`, `start_stats`, `stop_stats`, `read_text_file`, `start_build`, `cancel_build`.
+`system_info`, `list_containers`, `container_action` (start/stop/restart/rm), `list_images`, `list_volumes`, `search_images`, `inspect_container`, `inspect_image`, `image_containerfile`, `kube_generate`, `preview_command`, `start_logs`, `stop_logs`, `start_stats`, `stop_stats`, `read_text_file`, `write_text_file`, `start_build`, `cancel_build`.
 
 Para añadir uno:
 1. Construye el `PodmanCommand` en `podman/command.rs` (con test de los argumentos).
@@ -102,7 +102,7 @@ Para añadir uno:
 | `/volumes` | Lista de volúmenes |
 | `/search` | `podman search` y construir a partir de una imagen |
 | `/files` | Abrir y ver archivos de texto (YAML, Containerfile/Dockerfile, JSON…) |
-| `/build` | `podman build` con etiqueta, contexto, `--build-arg` y `--no-cache`; salida en vivo (estado en `useBuild`, sobrevive a cambiar de vista) |
+| `/build` | `podman build` con etiqueta, contexto, `--build-arg` y `--no-cache`; guardar el Containerfile en disco (Ctrl+S / Ctrl+Mayús+S, `write_text_file`); salida en vivo (estado en `useBuild`, sobrevive a cambiar de vista) |
 
 Las rutas de `mainRoutes` generan la barra lateral a partir de su `meta` (`label`, `icon`).
 

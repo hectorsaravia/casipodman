@@ -84,6 +84,8 @@ pub enum PreviewKind {
     ImageInspect,
     ImageHistory,
     Build {
+        /// Containerfile guardado en disco; sin él se muestra `Containerfile`.
+        file: Option<String>,
         context: Option<String>,
         #[serde(default)]
         options: BuildOptions,
@@ -104,9 +106,10 @@ pub fn preview_command(kind: PreviewKind, target: Option<String>) -> String {
         PreviewKind::Kube => kube_generate_command(&t).to_display_string(),
         PreviewKind::ImageInspect => image_inspect_command(&t).to_display_string(),
         PreviewKind::ImageHistory => image_history_command(&t).to_display_string(),
-        PreviewKind::Build { context, options } => {
+        PreviewKind::Build { file, context, options } => {
+            let file = non_empty(file).unwrap_or_else(|| "Containerfile".into());
             let context = non_empty(context).unwrap_or_else(|| ".".into());
-            image_build_command("Containerfile", &context, &options, None).to_display_string()
+            image_build_command(&file, &context, &options, None).to_display_string()
         }
         PreviewKind::StartMachine => "podman machine start".to_string(),
         PreviewKind::Search => search_command(&t).to_display_string(),
@@ -250,7 +253,7 @@ pub async fn image_containerfile(state: State<'_, AppState>, id: String) -> Resu
     Ok(containerfile::reconstruct(&id, &history))
 }
 
-/// Tamaño máximo de un archivo de texto que se abre en el visor.
+/// Tamaño máximo de un archivo de texto que se abre en el visor o se guarda.
 const MAX_TEXT_FILE: u64 = 2 * 1024 * 1024;
 
 /// Lee un archivo de texto elegido por el usuario (YAML, Containerfile…).
@@ -265,6 +268,19 @@ pub async fn read_text_file(path: String) -> Result<String, String> {
     }
     let bytes = tokio::fs::read(&path).await.map_err(|e| format!("No se pudo leer {path}: {e}"))?;
     String::from_utf8(bytes).map_err(|_| "El archivo no es texto UTF-8".to_string())
+}
+
+/// Guarda un archivo de texto en la ruta elegida por el usuario (el Containerfile de Construir).
+/// Sobrescribe el archivo si existe; la carpeta tiene que existir.
+#[tauri::command]
+pub async fn write_text_file(path: String, contents: String) -> Result<(), String> {
+    if contents.len() as u64 > MAX_TEXT_FILE {
+        return Err(format!("El texto es demasiado grande ({} KB, máximo {} KB)", contents.len() / 1024, MAX_TEXT_FILE / 1024));
+    }
+    if tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_dir()) {
+        return Err(format!("{path} es una carpeta"));
+    }
+    tokio::fs::write(&path, contents).await.map_err(|e| format!("No se pudo guardar {path}: {e}"))
 }
 
 /// Una construcción en curso: su tarea y la carpeta temporal con el Containerfile.
@@ -386,4 +402,39 @@ pub async fn cancel_build(state: State<'_, AppState>) -> Result<(), PodmanError>
         let _ = tokio::fs::remove_dir_all(&b.dir).await;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("casipodman-test-{name}-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[tokio::test]
+    async fn write_and_read_text_file() {
+        let dir = temp_dir("write");
+        let path = dir.join("Containerfile").to_string_lossy().into_owned();
+        write_text_file(path.clone(), "FROM alpine\n".into()).await.unwrap();
+        assert_eq!(read_text_file(path.clone()).await.unwrap(), "FROM alpine\n");
+        // Sobrescribe el contenido anterior por completo.
+        write_text_file(path.clone(), "FROM scratch".into()).await.unwrap();
+        assert_eq!(read_text_file(path).await.unwrap(), "FROM scratch");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn write_text_file_errors() {
+        let dir = temp_dir("write-errors");
+        let as_str = |p: PathBuf| p.to_string_lossy().into_owned();
+        assert!(write_text_file(as_str(dir.clone()), "x".into()).await.unwrap_err().contains("es una carpeta"));
+        assert!(write_text_file(as_str(dir.join("no-existe").join("C")), "x".into()).await.is_err());
+        let big = "x".repeat(MAX_TEXT_FILE as usize + 1);
+        assert!(write_text_file(as_str(dir.join("C")), big).await.unwrap_err().contains("demasiado grande"));
+        assert!(!dir.join("C").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

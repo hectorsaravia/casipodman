@@ -25,6 +25,7 @@ pub fn run() {
             commands::inspect_image,
             commands::image_containerfile,
             commands::read_text_file,
+            commands::write_text_file,
             commands::start_build,
             commands::cancel_build,
         ])
