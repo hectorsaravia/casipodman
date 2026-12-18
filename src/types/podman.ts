@@ -101,6 +101,8 @@ export interface BuildOptions {
   tag?: string;
   build_args: BuildArg[];
   no_cache: boolean;
+  target?: string;
+  platform?: string;
 }
 
 export interface BuildRequest {

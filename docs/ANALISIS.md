@@ -31,7 +31,7 @@ trait PodmanBackend ── CliBackend (MVP)  ·  RestBackend (futuro: socket/pip
    │
 `podman ... --format json`  (proceso hijo, args como vector, sin shell)
 ```
-- **`PodmanCommand`** es la fuente única de verdad: la misma estructura se ejecuta y se muestra al usuario, así el comando copiado es exactamente el que corre la app.
+- **`PodmanCommand`** es la fuente única de verdad: la misma estructura se ejecuta y se muestra al usuario, así el comando copiado es exactamente el que corre la app. Los argumentos se escapan para la terminal de cada plataforma (comillas simples en bash/zsh; en PowerShell, dobles si no hay nada que expandir y simples si hay `$`, `` ` `` o `"`).
 - Logs: tarea tokio por contenedor que lee stdout/stderr línea a línea y emite eventos `logs://<id>`; cancelable.
 
 ### Windows vs Linux

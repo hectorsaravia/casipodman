@@ -5,7 +5,7 @@ import { RouterLink, useRoute } from "vue-router";
 import { toast } from "vue-sonner";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { CircleCheck, CircleX, Copy, FolderOpen, Hammer, Loader2, Plus, Save, Square, X } from "@lucide/vue";
+import { CircleCheck, CircleX, Copy, Download, FolderOpen, Hammer, Loader2, Plus, Save, Square, X } from "@lucide/vue";
 import { errorMessage, previewCommand, readTextFile, writeTextFile } from "@/api/podman";
 import { useBuild } from "@/composables/useBuild";
 import CodeViewer from "@/components/CodeViewer.vue";
@@ -36,7 +36,34 @@ const argErrors = computed(() =>
   }),
 );
 const hasArgErrors = computed(() => argErrors.value.some(Boolean));
-const canBuild = computed(() => !running.value && state.containerfile.trim() && !tagError.value && !hasArgErrors.value);
+
+// --target: etapas declaradas con `FROM … AS nombre` (para sugerirlas y avisar si no existe).
+const TARGET_RE = /^[A-Za-z][A-Za-z0-9_.-]*$/;
+const stages = computed(() =>
+  [...state.containerfile.matchAll(/^\s*FROM\s+(?:--\S+\s+)*\S+\s+AS\s+(\S+)/gim)].map((m) => m[1]),
+);
+const targetError = computed(() => {
+  const t = state.target.trim();
+  return t && !TARGET_RE.test(t) ? "Usa letras, números, _ - . (empezando por letra)" : "";
+});
+const targetWarning = computed(() => {
+  const t = state.target.trim();
+  return t && !targetError.value && !stages.value.some((s) => s.toLowerCase() === t.toLowerCase())
+    ? `El Containerfile no tiene una etapa «${t}» (FROM … AS ${t})`
+    : "";
+});
+
+// --platform: una sola plataforma os/arquitectura[/variante].
+const PLATFORM_RE = /^[a-z0-9_]+\/[a-z0-9_]+(\/[a-z0-9_]+)?$/;
+const PLATFORMS = ["linux/amd64", "linux/arm64", "linux/arm/v7", "linux/arm/v6", "linux/386", "linux/ppc64le", "linux/s390x", "linux/riscv64"];
+const platformError = computed(() => {
+  const p = state.platform.trim();
+  return p && !PLATFORM_RE.test(p) ? "Usa os/arquitectura en minúsculas, p. ej. linux/arm64" : "";
+});
+
+const canBuild = computed(
+  () => !running.value && state.containerfile.trim() && !tagError.value && !hasArgErrors.value && !targetError.value && !platformError.value,
+);
 
 function addArg() {
   state.buildArgs.push({ name: "", value: "" });
@@ -150,6 +177,40 @@ async function copyCommand() {
   }
 }
 
+// Log de la construcción: copiar al portapapeles o guardar en un archivo.
+function logText() {
+  const dropped = state.droppedLines ? [`[… se omitieron ${state.droppedLines} líneas anteriores]`] : [];
+  return [...dropped, ...state.lines].join("\n") + "\n";
+}
+
+async function copyLog() {
+  try {
+    await writeText(logText());
+    toast.success("Log copiado", { description: `${state.lines.length} líneas` });
+  } catch (e) {
+    toast.error("No se pudo copiar", { description: errorMessage(e) });
+  }
+}
+
+async function saveLog() {
+  const d = new Date(state.startedAt || Date.now());
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  const name = state.tag.trim() ? slug(state.tag.trim().split("/").pop()!.split(":")[0]) : "imagen";
+  const path = await saveDialog({
+    title: "Guardar log de la construcción",
+    defaultPath: `build-${name}-${stamp}.log`,
+    filters: [{ name: "Log", extensions: ["log", "txt"] }],
+  });
+  if (!path) return;
+  try {
+    await writeTextFile(path, logText());
+    toast.success("Log guardado", { description: path });
+  } catch (e) {
+    toast.error("No se pudo guardar el log", { description: errorMessage(e) });
+  }
+}
+
 // Salida: desplazamiento automático mientras el usuario esté al final.
 const output = ref<HTMLElement | null>(null);
 let stick = true;
@@ -235,6 +296,34 @@ const elapsed = computed(() => {
           <Button v-if="state.context" variant="ghost" size="icon" class="size-8" aria-label="Quitar carpeta" :disabled="running" @click="state.context = ''"><X /></Button>
         </div>
       </div>
+      <label class="grid gap-1 text-sm">
+        <span class="text-xs text-muted-foreground">Etapa final (--target, opcional)</span>
+        <Input
+          v-model="state.target"
+          list="build-stages"
+          class="h-8 font-mono text-xs"
+          :placeholder="stages.length ? `Última etapa; hay: ${stages.join(', ')}` : 'Última etapa'"
+          :disabled="running"
+          :aria-invalid="!!targetError"
+        />
+        <datalist id="build-stages"><option v-for="s in stages" :key="s" :value="s" /></datalist>
+        <span v-if="targetError" class="text-xs text-destructive">{{ targetError }}</span>
+        <span v-else-if="targetWarning" class="text-xs text-amber-600 dark:text-amber-400">{{ targetWarning }}</span>
+      </label>
+      <label class="grid gap-1 text-sm">
+        <span class="text-xs text-muted-foreground">Plataforma (--platform, opcional)</span>
+        <Input
+          v-model="state.platform"
+          list="build-platforms"
+          class="h-8 font-mono text-xs"
+          placeholder="La del sistema; p. ej. linux/arm64"
+          title="Otra arquitectura necesita emulación (qemu-user-static) en el sistema o en la podman machine"
+          :disabled="running"
+          :aria-invalid="!!platformError"
+        />
+        <datalist id="build-platforms"><option v-for="p in PLATFORMS" :key="p" :value="p" /></datalist>
+        <span v-if="platformError" class="text-xs text-destructive">{{ platformError }}</span>
+      </label>
       <div class="grid gap-1 text-sm md:col-span-2">
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span class="text-xs text-muted-foreground">Argumentos de construcción (--build-arg)</span>
@@ -289,6 +378,10 @@ const elapsed = computed(() => {
           <template v-else><Square class="size-4 text-muted-foreground" /> Cancelada</template>
           <span class="text-xs text-muted-foreground tabular-nums">{{ elapsed }}</span>
           <span class="flex-1" />
+          <template v-if="state.lines.length">
+            <Button variant="ghost" size="icon" class="size-7" title="Copiar log" aria-label="Copiar log" @click="copyLog"><Copy /></Button>
+            <Button variant="ghost" size="icon" class="size-7" title="Guardar log en un archivo" aria-label="Guardar log" @click="saveLog"><Download /></Button>
+          </template>
           <Badge v-if="state.phase === 'success' && state.imageId" variant="secondary" class="font-mono">
             {{ state.imageId.replace(/^sha256:/, "").slice(0, 12) }}
           </Badge>
@@ -303,7 +396,7 @@ const elapsed = computed(() => {
           ref="output"
           class="min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-xs leading-5"
           @scroll="onScroll"
-        ><div v-for="(l, i) in state.lines" :key="i" :class="lineClass(l)">{{ l }}</div></pre>
+        ><div v-if="state.droppedLines" class="text-muted-foreground italic">[… se omitieron {{ state.droppedLines }} líneas anteriores]</div><div v-for="(l, i) in state.lines" :key="i" :class="lineClass(l)">{{ l }}</div></pre>
       </section>
     </div>
   </div>
