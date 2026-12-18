@@ -26,6 +26,7 @@ export const kubeGenerate = (id: string) => invoke<string>("kube_generate", { id
 export const inspectImage = (id: string) => invoke<Record<string, unknown>>("inspect_image", { id });
 export const imageContainerfile = (id: string) => invoke<string>("image_containerfile", { id });
 export const readTextFile = (path: string) => invoke<string>("read_text_file", { path });
+export const writeTextFile = (path: string, contents: string) => invoke<void>("write_text_file", { path, contents });
 export const previewCommand = (kind: PreviewKind, target?: string) =>
   invoke<string>("preview_command", { kind, target });
 

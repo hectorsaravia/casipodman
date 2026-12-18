@@ -17,6 +17,10 @@ const state = reactive({
   /** Filas de `--build-arg`; las que no tienen nombre se ignoran. */
   buildArgs: [] as BuildArg[],
   noCache: false,
+  /** Ruta del Containerfile en disco (abierto o guardado); vacía si solo está en el editor. */
+  filePath: "",
+  /** Contenido tal como está en `filePath`, para saber si hay cambios sin guardar. */
+  savedContent: "",
   /** Origen del formulario (`base:…` o `file:…`), para no pisar ediciones al volver. */
   source: "",
   /** Ejecución. */

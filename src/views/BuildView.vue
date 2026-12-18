@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { useEventListener } from "@vueuse/core";
 import { RouterLink, useRoute } from "vue-router";
 import { toast } from "vue-sonner";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { CircleCheck, CircleX, Copy, FolderOpen, Hammer, Loader2, Plus, Square, X } from "@lucide/vue";
-import { errorMessage, previewCommand, readTextFile } from "@/api/podman";
+import { CircleCheck, CircleX, Copy, FolderOpen, Hammer, Loader2, Plus, Save, Square, X } from "@lucide/vue";
+import { errorMessage, previewCommand, readTextFile, writeTextFile } from "@/api/podman";
 import { useBuild } from "@/composables/useBuild";
 import CodeViewer from "@/components/CodeViewer.vue";
 import { Badge } from "@/components/ui/badge";
@@ -72,10 +73,14 @@ watch(
         toast.error("No se pudo abrir el Containerfile", { description: errorMessage(e) });
         return;
       }
+      state.filePath = file;
+      state.savedContent = state.containerfile;
       state.context = dirName(file);
       state.tag = `localhost/${slug(fileName(state.context))}:latest`;
     } else if (typeof base === "string") {
       state.containerfile = template(base);
+      state.filePath = "";
+      state.savedContent = "";
       state.context = "";
       const name = base.split("/").pop()?.split(":")[0] ?? base;
       state.tag = `localhost/${slug(name)}-custom:latest`;
@@ -90,11 +95,56 @@ async function pickContext() {
   if (typeof dir === "string") state.context = dir;
 }
 
+/** Hay cambios en el editor que no están en el archivo de disco. */
+const dirty = computed(() => (state.filePath ? state.containerfile !== state.savedContent : !!state.containerfile.trim()));
+
+/** Guarda en `filePath`; con `ask` (o sin archivo todavía) pregunta dónde. */
+async function save(ask = false) {
+  let path = state.filePath;
+  if (ask || !path) {
+    const sep = state.context.includes("\\") ? "\\" : "/";
+    const suggested = path || (state.context.trim() ? `${state.context.trim().replace(/[\\/]+$/, "")}${sep}Containerfile` : "Containerfile");
+    const picked = await saveDialog({ title: "Guardar Containerfile", defaultPath: suggested });
+    if (!picked) return;
+    path = picked;
+  }
+  const contents = state.containerfile;
+  try {
+    await writeTextFile(path, contents);
+    state.filePath = path;
+    state.savedContent = contents;
+    toast.success("Containerfile guardado", { description: path });
+  } catch (e) {
+    toast.error("No se pudo guardar", { description: errorMessage(e) });
+  }
+}
+
+// Ctrl+S (⌘S en macOS) guarda; con Mayús, "Guardar como…".
+useEventListener(window, "keydown", (e: KeyboardEvent) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    save(e.shiftKey);
+  }
+});
+
 async function copyCommand() {
   try {
-    const cmd = await previewCommand({ kind: "build", context: state.context.trim() || undefined, options: options() });
+    const cmd = await previewCommand({
+      kind: "build",
+      file: state.filePath || undefined,
+      context: state.context.trim() || undefined,
+      options: options(),
+    });
     await writeText(cmd);
-    toast.success("Comando copiado", { description: "Ejecútalo junto al Containerfile guardado en disco." });
+    if (!state.filePath) {
+      toast.success("Comando copiado", { description: "Guarda el Containerfile en disco para ejecutarlo en una terminal." });
+    } else if (dirty.value) {
+      toast.warning("Comando copiado con cambios sin guardar", {
+        description: "El archivo en disco no tiene lo que ves en el editor: guárdalo antes de ejecutar el comando.",
+      });
+    } else {
+      toast.success("Comando copiado", { description: "Usa el Containerfile guardado en disco." });
+    }
   } catch (e) {
     toast.error("No se pudo copiar", { description: errorMessage(e) });
   }
@@ -157,8 +207,15 @@ const elapsed = computed(() => {
     <header class="flex items-center gap-3 border-b px-4 py-2">
       <div class="min-w-0 flex-1">
         <h2 class="my-0">Construir imagen</h2>
-        <p class="truncate text-xs text-muted-foreground">podman build con el Containerfile de abajo</p>
+        <p class="truncate text-xs text-muted-foreground" :title="state.filePath || undefined">
+          <template v-if="state.filePath">
+            {{ state.filePath }}<span v-if="dirty" class="text-amber-600 dark:text-amber-400"> · cambios sin guardar</span>
+          </template>
+          <template v-else>Containerfile sin guardar en disco</template>
+        </p>
       </div>
+      <Button variant="ghost" size="sm" title="Guardar (Ctrl+S)" @click="save()"><Save /> Guardar</Button>
+      <Button v-if="state.filePath" variant="ghost" size="sm" title="Guardar en otro archivo (Ctrl+Mayús+S)" @click="save(true)">Guardar como…</Button>
       <Button variant="ghost" size="sm" @click="copyCommand"><Copy /> Comando</Button>
       <Button v-if="running" variant="destructive" size="sm" @click="cancel"><Square /> Cancelar</Button>
       <Button v-else size="sm" :disabled="!canBuild" @click="start"><Hammer /> Construir</Button>

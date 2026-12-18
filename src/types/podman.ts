@@ -51,7 +51,7 @@ export type PreviewKind =
   | { kind: "kube" }
   | { kind: "image_inspect" }
   | { kind: "image_history" }
-  | { kind: "build"; context?: string; options: BuildOptions }
+  | { kind: "build"; file?: string; context?: string; options: BuildOptions }
   | { kind: "start_machine" }
   | { kind: "search" };
 
