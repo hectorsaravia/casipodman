@@ -51,7 +51,7 @@ export type PreviewKind =
   | { kind: "kube" }
   | { kind: "image_inspect" }
   | { kind: "image_history" }
-  | { kind: "build"; tag?: string; context?: string }
+  | { kind: "build"; context?: string; options: BuildOptions }
   | { kind: "start_machine" }
   | { kind: "search" };
 
@@ -90,10 +90,23 @@ export type StatsEvent =
   | { kind: "error"; message: string }
   | { kind: "end" };
 
+/** Un `--build-arg NOMBRE=VALOR`. */
+export interface BuildArg {
+  name: string;
+  value: string;
+}
+
+/** Opciones de `podman build` (`BuildOptions` en Rust). */
+export interface BuildOptions {
+  tag?: string;
+  build_args: BuildArg[];
+  no_cache: boolean;
+}
+
 export interface BuildRequest {
   containerfile: string;
-  tag?: string;
   context?: string;
+  options: BuildOptions;
 }
 
 export type BuildEvent =

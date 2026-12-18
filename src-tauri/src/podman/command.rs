@@ -117,15 +117,62 @@ pub fn image_history_command(id: &str) -> PodmanCommand {
     PodmanCommand::new(["image", "history", "--no-trunc", "--format", "json", "--", id])
 }
 
+/// Un `--build-arg NOMBRE=VALOR`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct BuildArg {
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+}
+
+/// Opciones de `podman build` que elige el usuario.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct BuildOptions {
+    pub tag: Option<String>,
+    pub build_args: Vec<BuildArg>,
+    pub no_cache: bool,
+}
+
+/// Nombre válido para `ARG` en un Containerfile: letra o `_` seguida de letras, dígitos o `_`.
+pub fn is_valid_build_arg_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+impl BuildOptions {
+    /// Comprueba los nombres de los `--build-arg` (sin repetidos).
+    pub fn validate(&self) -> Result<(), String> {
+        let mut seen = std::collections::HashSet::new();
+        for arg in &self.build_args {
+            let name = arg.name.trim();
+            if !is_valid_build_arg_name(name) {
+                return Err(format!("nombre de argumento de construcción no válido: «{name}»"));
+            }
+            if !seen.insert(name) {
+                return Err(format!("argumento de construcción repetido: {name}"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// `podman build` con un Containerfile y un contexto explícitos.
 /// `iidfile` recibe el ID de la imagen al terminar.
-pub fn image_build_command(file: &str, context: &str, tag: Option<&str>, iidfile: Option<&str>) -> PodmanCommand {
+pub fn image_build_command(file: &str, context: &str, opts: &BuildOptions, iidfile: Option<&str>) -> PodmanCommand {
     let mut args: Vec<String> = vec!["build".into(), "--file".into(), file.into()];
     if let Some(iid) = iidfile {
         args.extend(["--iidfile".into(), iid.into()]);
     }
-    if let Some(tag) = tag.filter(|t| !t.is_empty()) {
+    if let Some(tag) = opts.tag.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
         args.extend(["--tag".into(), tag.into()]);
+    }
+    if opts.no_cache {
+        args.push("--no-cache".into());
+    }
+    for arg in &opts.build_args {
+        args.extend(["--build-arg".into(), format!("{}={}", arg.name.trim(), arg.value)]);
     }
     args.extend(["--".into(), context.into()]);
     PodmanCommand { args }
@@ -137,11 +184,60 @@ mod tests {
 
     #[test]
     fn build_args() {
+        let tagged = BuildOptions { tag: Some("localhost/app:1".into()), ..Default::default() };
         assert_eq!(
-            image_build_command("Containerfile", ".", Some("localhost/app:1"), None).to_display_string(),
+            image_build_command("Containerfile", ".", &tagged, None).to_display_string(),
             "podman build --file Containerfile --tag localhost/app:1 -- ."
         );
-        assert_eq!(image_build_command("C", "ctx", Some(""), Some("iid")).args, ["build", "--file", "C", "--iidfile", "iid", "--", "ctx"]);
+        let empty_tag = BuildOptions { tag: Some(" ".into()), ..Default::default() };
+        assert_eq!(image_build_command("C", "ctx", &empty_tag, Some("iid")).args, ["build", "--file", "C", "--iidfile", "iid", "--", "ctx"]);
+    }
+
+    #[test]
+    fn build_args_and_no_cache() {
+        let opts = BuildOptions {
+            tag: Some("app".into()),
+            no_cache: true,
+            build_args: vec![
+                BuildArg { name: " VERSION ".into(), value: "1.2".into() },
+                BuildArg { name: "MSG".into(), value: "hola mundo".into() },
+                BuildArg { name: "EMPTY".into(), value: "".into() },
+            ],
+        };
+        let cmd = image_build_command("C", "ctx", &opts, None);
+        assert_eq!(
+            cmd.args,
+            [
+                "build", "--file", "C", "--tag", "app", "--no-cache", "--build-arg", "VERSION=1.2", "--build-arg",
+                "MSG=hola mundo", "--build-arg", "EMPTY=", "--", "ctx"
+            ]
+        );
+        assert_eq!(
+            cmd.to_display_string(),
+            "podman build --file C --tag app --no-cache --build-arg VERSION=1.2 --build-arg \"MSG=hola mundo\" --build-arg EMPTY= -- ctx"
+        );
+    }
+
+    #[test]
+    fn build_options_validation() {
+        let with = |names: &[&str]| BuildOptions {
+            build_args: names.iter().map(|n| BuildArg { name: n.to_string(), value: "x".into() }).collect(),
+            ..Default::default()
+        };
+        assert!(with(&["A", "_b2", "HTTP_PROXY"]).validate().is_ok());
+        assert!(with(&[""]).validate().is_err());
+        assert!(with(&["2A"]).validate().is_err());
+        assert!(with(&["A=B"]).validate().is_err());
+        assert!(with(&["A B"]).validate().is_err());
+        assert!(with(&["A", " A"]).validate().is_err());
+    }
+
+    #[test]
+    fn build_options_deserialize() {
+        let o: BuildOptions = serde_json::from_str(r#"{"build_args":[{"name":"A"}],"no_cache":true}"#).unwrap();
+        assert_eq!(o.build_args, [BuildArg { name: "A".into(), value: "".into() }]);
+        assert!(o.no_cache && o.tag.is_none());
+        assert_eq!(serde_json::from_str::<BuildOptions>("{}").unwrap(), BuildOptions::default());
     }
 
     #[test]

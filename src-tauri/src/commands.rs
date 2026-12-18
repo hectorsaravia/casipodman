@@ -14,7 +14,7 @@ use tokio::task::JoinHandle;
 use crate::podman::cli::{build_command, CliBackend};
 use crate::podman::command::{
     image_build_command, image_history_command, image_inspect_command, inspect_command, kube_generate_command, logs_command,
-    search_command, stats_command, ContainerAction,
+    search_command, stats_command, BuildOptions, ContainerAction,
 };
 use crate::podman::containerfile;
 use crate::podman::models::{ContainerSummary, ImageSummary, SearchResult, StatsSample, SystemInfo, VolumeSummary};
@@ -83,7 +83,11 @@ pub enum PreviewKind {
     Kube,
     ImageInspect,
     ImageHistory,
-    Build { tag: Option<String>, context: Option<String> },
+    Build {
+        context: Option<String>,
+        #[serde(default)]
+        options: BuildOptions,
+    },
     StartMachine,
     Search,
 }
@@ -100,9 +104,9 @@ pub fn preview_command(kind: PreviewKind, target: Option<String>) -> String {
         PreviewKind::Kube => kube_generate_command(&t).to_display_string(),
         PreviewKind::ImageInspect => image_inspect_command(&t).to_display_string(),
         PreviewKind::ImageHistory => image_history_command(&t).to_display_string(),
-        PreviewKind::Build { tag, context } => {
+        PreviewKind::Build { context, options } => {
             let context = non_empty(context).unwrap_or_else(|| ".".into());
-            image_build_command("Containerfile", &context, non_empty(tag).as_deref(), None).to_display_string()
+            image_build_command("Containerfile", &context, &options, None).to_display_string()
         }
         PreviewKind::StartMachine => "podman machine start".to_string(),
         PreviewKind::Search => search_command(&t).to_display_string(),
@@ -279,9 +283,11 @@ pub enum BuildEvent {
 #[derive(Deserialize)]
 pub struct BuildRequest {
     containerfile: String,
-    tag: Option<String>,
     /// Carpeta de contexto; sin ella se usa una vacía (solo con el Containerfile).
     context: Option<String>,
+    /// Etiqueta, `--build-arg` y `--no-cache`.
+    #[serde(default)]
+    options: BuildOptions,
 }
 
 fn non_empty(s: Option<String>) -> Option<String> {
@@ -318,6 +324,7 @@ pub async fn start_build(
     if slot.as_ref().is_some_and(|b| !b.handle.is_finished()) {
         return Err(PodmanError::CommandFailed("ya hay una construcción en curso".into()));
     }
+    request.options.validate().map_err(PodmanError::CommandFailed)?;
 
     let io = |e: std::io::Error| PodmanError::CommandFailed(e.to_string());
     let dir = std::env::temp_dir().join(format!("casipodman-build-{}-{}", std::process::id(), now_ms()));
@@ -337,13 +344,7 @@ pub async fn start_build(
         }
         None => dir.to_string_lossy().into_owned(),
     };
-    let tag = non_empty(request.tag);
-    let cmd = image_build_command(
-        &file.to_string_lossy(),
-        &context,
-        tag.as_deref(),
-        Some(&iid.to_string_lossy()),
-    );
+    let cmd = image_build_command(&file.to_string_lossy(), &context, &request.options, Some(&iid.to_string_lossy()));
     let mut child = build_command(state.backend.binary(), &cmd)
         .spawn()
         .map_err(|e| PodmanError::Unavailable(e.to_string()))?;
