@@ -361,6 +361,9 @@ pub async fn start_build(
         None => dir.to_string_lossy().into_owned(),
     };
     let cmd = image_build_command(&file.to_string_lossy(), &context, &request.options, Some(&iid.to_string_lossy()));
+    // La salida empieza con el comando exacto que se ejecuta (rutas temporales incluidas),
+    // para que el log guardado diga cómo se obtuvo.
+    let _ = on_event.send(BuildEvent::Line { text: format!("$ {}", cmd.to_display_string()) });
     let mut child = build_command(state.backend.binary(), &cmd)
         .spawn()
         .map_err(|e| PodmanError::Unavailable(e.to_string()))?;

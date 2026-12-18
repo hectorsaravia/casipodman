@@ -17,6 +17,9 @@ const state = reactive({
   /** Filas de `--build-arg`; las que no tienen nombre se ignoran. */
   buildArgs: [] as BuildArg[],
   noCache: false,
+  /** `--target` y `--platform` (vacíos = sin la opción). */
+  target: "",
+  platform: "",
   /** Ruta del Containerfile en disco (abierto o guardado); vacía si solo está en el editor. */
   filePath: "",
   /** Contenido tal como está en `filePath`, para saber si hay cambios sin guardar. */
@@ -26,6 +29,8 @@ const state = reactive({
   /** Ejecución. */
   phase: "idle" as BuildPhase,
   lines: [] as string[],
+  /** Líneas antiguas descartadas al superar `MAX_LINES`. */
+  droppedLines: 0,
   imageId: "",
   error: "",
   startedAt: 0,
@@ -42,13 +47,15 @@ function options(): BuildOptions {
       .filter((a) => a.name.trim())
       .map((a) => ({ name: a.name.trim(), value: a.value })),
     no_cache: state.noCache,
+    target: state.target.trim() || undefined,
+    platform: state.platform.trim() || undefined,
   };
 }
 
 async function start() {
   if (state.phase === "running") return;
   const gen = ++generation;
-  Object.assign(state, { phase: "running", lines: [], imageId: "", error: "", startedAt: Date.now(), finishedAt: 0 });
+  Object.assign(state, { phase: "running", lines: [], droppedLines: 0, imageId: "", error: "", startedAt: Date.now(), finishedAt: 0 });
   try {
     await startBuild(
       { containerfile: state.containerfile, context: state.context.trim() || undefined, options: options() },
@@ -56,7 +63,10 @@ async function start() {
         if (gen !== generation) return;
         if (e.kind === "line") {
           state.lines.push(e.text);
-          if (state.lines.length > MAX_LINES) state.lines.splice(0, state.lines.length - MAX_LINES);
+          if (state.lines.length > MAX_LINES) {
+            state.droppedLines += state.lines.length - MAX_LINES;
+            state.lines.splice(0, state.lines.length - MAX_LINES);
+          }
         } else {
           state.phase = e.success ? "success" : "error";
           state.imageId = e.image_id ?? "";

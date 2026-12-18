@@ -67,15 +67,15 @@ Vue (views/components) ──► src/api/podman.ts ──invoke / listen / Chann
                                           `podman … --format json` (proceso hijo, args en vector, sin shell)
 ```
 
-- **`PodmanCommand` es la única fuente de verdad**: la misma estructura se ejecuta y se muestra al usuario para copiarla (`to_display_string`). Cada acción nueva debe construir su comando en `podman/command.rs` y, si se muestra en la UI, exponerse en `preview_command` para que lo copiado sea exactamente lo que corre la app.
+- **`PodmanCommand` es la única fuente de verdad**: la misma estructura se ejecuta y se muestra al usuario para copiarla (`to_display_string`). Cada acción nueva debe construir su comando en `podman/command.rs` y, si se muestra en la UI, exponerse en `preview_command` para que lo copiado sea exactamente lo que corre la app. `to_display_string` escapa cada argumento con `Shell::native()`: comillas simples POSIX en Linux; en Windows, PowerShell (comillas dobles si no hay `$`, `` ` `` ni `"`, que también sirven en cmd.exe; si no, simples). En los tests usa `to_shell_string(Shell::Posix | Shell::PowerShell)` para que no dependan de la plataforma.
 - **Nunca se usa shell**: ids, nombres y rutas van como argumentos separados.
 - **Procesos hijos** se crean con `cli::build_command`, que en Windows añade `CREATE_NO_WINDOW` y en Linux limpia las variables que inyecta el AppImage (`LD_LIBRARY_PATH`, etc.). No crees `Command` de podman por otra vía.
 - **Binario**: `podman` del PATH; en Windows se prueba antes `C:\Program Files\RedHat\Podman\podman.exe`.
 - **Errores**: `PodmanError` (mensajes en español, se serializa como texto). Distingue podman ausente, podman sin responder (p. ej. `podman machine` detenida) y fallo del comando.
 - **Streaming**:
   - Logs: tarea tokio por contenedor que emite eventos `logs://<id>` y `logs://<id>/end`; se cancela con `stop_logs`.
-  - Stats y build: `tauri::ipc::Channel` (`start_stats`/`stop_stats`, `start_build`/`cancel_build`).
-- **Opciones de build**: `BuildOptions` (`podman/command.rs`: etiqueta, `--build-arg`, `--no-cache`) la comparten `start_build` y `preview_command`, así que el comando copiado lleva las mismas opciones; si el Containerfile está guardado, `preview_command` recibe su ruta (`file`) para usarla en `--file`. Una opción nueva de `podman build` se añade ahí (con test), en `BuildOptions` de `src/types/podman.ts` y en `options()` de `useBuild`. `start_build` valida los nombres de `--build-arg` (`BuildOptions::validate`) y la vista repite la validación.
+  - Stats y build: `tauri::ipc::Channel` (`start_stats`/`stop_stats`, `start_build`/`cancel_build`). La primera línea de la salida de build es `$ <comando>` (el que se ejecuta, con rutas temporales); `useBuild` guarda las últimas 5000 líneas y cuenta las descartadas (`droppedLines`) para el log copiado o guardado.
+- **Opciones de build**: `BuildOptions` (`podman/command.rs`: etiqueta, `--platform`, `--target`, `--build-arg`, `--no-cache`) la comparten `start_build` y `preview_command`, así que el comando copiado lleva las mismas opciones; si el Containerfile está guardado, `preview_command` recibe su ruta (`file`) para usarla en `--file`. Una opción nueva de `podman build` se añade ahí (con test), en `BuildOptions` de `src/types/podman.ts` y en `options()` de `useBuild`. `start_build` valida `--target`, `--platform` (una sola, `os/arquitectura[/variante]`) y los nombres de `--build-arg` (`BuildOptions::validate`), y la vista repite la validación.
 - **Modelos tolerantes**: campos opcionales con `#[serde(default)]`, porque el JSON de podman cambia entre versiones. Inspect de contenedor e imagen se devuelve como `RawValue` para conservar el orden de las claves.
 - **Fechas**: WebKit en Linux no acepta más de 3 decimales en fechas ISO; recórtalas antes de parsear en el frontend.
 
@@ -102,7 +102,7 @@ Para añadir uno:
 | `/volumes` | Lista de volúmenes |
 | `/search` | `podman search` y construir a partir de una imagen |
 | `/files` | Abrir y ver archivos de texto (YAML, Containerfile/Dockerfile, JSON…) |
-| `/build` | `podman build` con etiqueta, contexto, `--build-arg` y `--no-cache`; guardar el Containerfile en disco (Ctrl+S / Ctrl+Mayús+S, `write_text_file`); salida en vivo (estado en `useBuild`, sobrevive a cambiar de vista) |
+| `/build` | `podman build` con etiqueta, contexto, `--target`, `--platform`, `--build-arg` y `--no-cache`; guardar el Containerfile en disco (Ctrl+S / Ctrl+Mayús+S, `write_text_file`); salida en vivo que se puede copiar o guardar (estado en `useBuild`, sobrevive a cambiar de vista) |
 
 Las rutas de `mainRoutes` generan la barra lateral a partir de su `meta` (`label`, `icon`).
 

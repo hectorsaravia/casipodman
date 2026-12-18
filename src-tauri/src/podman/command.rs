@@ -16,24 +16,58 @@ impl PodmanCommand {
         Self { args: args.into_iter().map(Into::into).collect() }
     }
 
-    /// Representación copiable en una terminal (`podman stop abc`).
+    /// Representación copiable en la terminal habitual de la plataforma
+    /// (bash/zsh en Linux, PowerShell en Windows): `podman stop abc`.
     pub fn to_display_string(&self) -> String {
+        self.to_shell_string(Shell::native())
+    }
+
+    /// Representación copiable para una terminal concreta.
+    pub fn to_shell_string(&self, shell: Shell) -> String {
         let mut out = String::from("podman");
         for a in &self.args {
             out.push(' ');
-            out.push_str(&quote(a));
+            out.push_str(&shell.quote(a));
         }
         out
     }
 }
 
-fn quote(arg: &str) -> String {
-    let safe = !arg.is_empty()
-        && arg.chars().all(|c| c.is_ascii_alphanumeric() || "-_./:=@,".contains(c));
-    if safe {
-        arg.to_string()
-    } else {
-        format!("\"{}\"", arg.replace('"', "\\\""))
+/// Terminal para la que se escapan los argumentos del comando copiado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shell {
+    /// sh, bash, zsh.
+    Posix,
+    /// PowerShell (la terminal por defecto de Windows). También vale para cmd.exe
+    /// salvo cuando hay que usar comillas simples (argumentos con `$`, `` ` `` o `"`).
+    PowerShell,
+}
+
+impl Shell {
+    pub fn native() -> Self {
+        if cfg!(windows) { Shell::PowerShell } else { Shell::Posix }
+    }
+
+    /// Devuelve el argumento tal cual si es seguro, o entre comillas de forma que la
+    /// terminal lo reciba literalmente (sin expandir `$VAR`, `` `cmd` ``, `~`, `*`…).
+    pub fn quote(self, arg: &str) -> String {
+        // `,` y `@` son especiales en PowerShell (arrays y splatting).
+        let extra = match self {
+            Shell::Posix => "-_./:=@,+%",
+            Shell::PowerShell => "-_./:=+%\\",
+        };
+        if !arg.is_empty() && arg.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c)) {
+            return arg.to_string();
+        }
+        match self {
+            // Dentro de comillas simples nada es especial; la comilla simple se cierra,
+            // se escapa y se vuelve a abrir.
+            Shell::Posix => format!("'{}'", arg.replace('\'', r"'\''")),
+            // Comillas dobles cuando no hay nada que PowerShell expanda (también funcionan
+            // en cmd.exe); si no, comillas simples, donde solo `'` se duplica.
+            Shell::PowerShell if !arg.contains(['$', '`', '"']) => format!("\"{arg}\""),
+            Shell::PowerShell => format!("'{}'", arg.replace('\'', "''")),
+        }
     }
 }
 
@@ -132,6 +166,10 @@ pub struct BuildOptions {
     pub tag: Option<String>,
     pub build_args: Vec<BuildArg>,
     pub no_cache: bool,
+    /// Etapa final de un Containerfile multietapa (`--target`).
+    pub target: Option<String>,
+    /// Plataforma de la imagen (`--platform`), p. ej. `linux/arm64`.
+    pub platform: Option<String>,
 }
 
 /// Nombre válido para `ARG` en un Containerfile: letra o `_` seguida de letras, dígitos o `_`.
@@ -141,9 +179,33 @@ pub fn is_valid_build_arg_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// Nombre de etapa (`FROM … AS nombre`): letras, dígitos, `_`, `-` y `.`, empezando por letra.
+pub fn is_valid_build_target(target: &str) -> bool {
+    let mut chars = target.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
+}
+
+/// Una sola plataforma `os/arquitectura[/variante]` en minúsculas (`linux/amd64`, `linux/arm/v7`).
+pub fn is_valid_platform(platform: &str) -> bool {
+    let parts: Vec<&str> = platform.split('/').collect();
+    (2..=3).contains(&parts.len())
+        && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
+}
+
+fn trimmed(s: &Option<String>) -> Option<&str> {
+    s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
 impl BuildOptions {
-    /// Comprueba los nombres de los `--build-arg` (sin repetidos).
+    /// Comprueba `--target`, `--platform` y los nombres de los `--build-arg` (sin repetidos).
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(t) = trimmed(&self.target).filter(|t| !is_valid_build_target(t)) {
+            return Err(format!("nombre de etapa no válido: «{t}»"));
+        }
+        if let Some(p) = trimmed(&self.platform).filter(|p| !is_valid_platform(p)) {
+            return Err(format!("plataforma no válida: «{p}» (usa os/arquitectura, p. ej. linux/arm64)"));
+        }
         let mut seen = std::collections::HashSet::new();
         for arg in &self.build_args {
             let name = arg.name.trim();
@@ -165,8 +227,14 @@ pub fn image_build_command(file: &str, context: &str, opts: &BuildOptions, iidfi
     if let Some(iid) = iidfile {
         args.extend(["--iidfile".into(), iid.into()]);
     }
-    if let Some(tag) = opts.tag.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+    if let Some(tag) = trimmed(&opts.tag) {
         args.extend(["--tag".into(), tag.into()]);
+    }
+    if let Some(platform) = trimmed(&opts.platform) {
+        args.extend(["--platform".into(), platform.into()]);
+    }
+    if let Some(target) = trimmed(&opts.target) {
+        args.extend(["--target".into(), target.into()]);
     }
     if opts.no_cache {
         args.push("--no-cache".into());
@@ -203,6 +271,7 @@ mod tests {
                 BuildArg { name: "MSG".into(), value: "hola mundo".into() },
                 BuildArg { name: "EMPTY".into(), value: "".into() },
             ],
+            ..Default::default()
         };
         let cmd = image_build_command("C", "ctx", &opts, None);
         assert_eq!(
@@ -213,8 +282,8 @@ mod tests {
             ]
         );
         assert_eq!(
-            cmd.to_display_string(),
-            "podman build --file C --tag app --no-cache --build-arg VERSION=1.2 --build-arg \"MSG=hola mundo\" --build-arg EMPTY= -- ctx"
+            cmd.to_shell_string(Shell::Posix),
+            "podman build --file C --tag app --no-cache --build-arg VERSION=1.2 --build-arg 'MSG=hola mundo' --build-arg EMPTY= -- ctx"
         );
     }
 
@@ -230,6 +299,28 @@ mod tests {
         assert!(with(&["A=B"]).validate().is_err());
         assert!(with(&["A B"]).validate().is_err());
         assert!(with(&["A", " A"]).validate().is_err());
+
+        let target = |t: &str| BuildOptions { target: Some(t.into()), ..Default::default() }.validate();
+        assert!(target("builder").is_ok() && target("build-1.2_x").is_ok() && target(" ").is_ok());
+        assert!(target("1st").is_err() && target("a b").is_err() && target("-x").is_err());
+
+        let platform = |p: &str| BuildOptions { platform: Some(p.into()), ..Default::default() }.validate();
+        assert!(platform("linux/amd64").is_ok() && platform("linux/arm/v7").is_ok() && platform("linux/ppc64le").is_ok());
+        assert!(platform("linux").is_err() && platform("Linux/AMD64").is_err() && platform("linux//arm").is_err());
+        assert!(platform("linux/amd64,linux/arm64").is_err() && platform("linux/arm/v7/x").is_err());
+    }
+
+    #[test]
+    fn build_target_and_platform() {
+        let opts = BuildOptions {
+            target: Some(" runtime ".into()),
+            platform: Some("linux/arm64".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            image_build_command("C", "ctx", &opts, None).args,
+            ["build", "--file", "C", "--platform", "linux/arm64", "--target", "runtime", "--", "ctx"]
+        );
     }
 
     #[test]
@@ -254,7 +345,8 @@ mod tests {
         let cmd = stats_command("abc", 2);
         assert_eq!(&cmd.args[..4], ["stats", "--no-reset", "--interval", "2"]);
         assert_eq!(cmd.args.last().map(String::as_str), Some("abc"));
-        assert!(cmd.to_display_string().starts_with("podman stats --no-reset --interval 2 --format \"{"));
+        assert!(cmd.to_shell_string(Shell::Posix).starts_with("podman stats --no-reset --interval 2 --format '{\"cpu\""));
+        assert!(cmd.to_shell_string(Shell::PowerShell).starts_with("podman stats --no-reset --interval 2 --format '{\"cpu\""));
     }
 
     #[test]
@@ -269,7 +361,39 @@ mod tests {
 
     #[test]
     fn display_quotes_spaces() {
-        assert_eq!(PodmanCommand::new(["rm", "my c"]).to_display_string(), "podman rm \"my c\"");
+        let cmd = PodmanCommand::new(["rm", "my c"]);
+        assert_eq!(cmd.to_shell_string(Shell::Posix), "podman rm 'my c'");
+        assert_eq!(cmd.to_shell_string(Shell::PowerShell), "podman rm \"my c\"");
+    }
+
+    #[test]
+    fn posix_quoting_is_literal() {
+        let q = |a: &str| Shell::Posix.quote(a);
+        assert_eq!(q("localhost/app:1.0"), "localhost/app:1.0");
+        assert_eq!(q("A=b,c@d+e%f"), "A=b,c@d+e%f");
+        assert_eq!(q(""), "''");
+        assert_eq!(q("$HOME"), "'$HOME'");
+        assert_eq!(q("`id`"), "'`id`'");
+        assert_eq!(q("~/x"), "'~/x'");
+        assert_eq!(q("*.txt"), "'*.txt'");
+        assert_eq!(q("a\\b"), "'a\\b'");
+        assert_eq!(q("say \"hi\""), "'say \"hi\"'");
+        assert_eq!(q("it's"), r"'it'\''s'");
+    }
+
+    #[test]
+    fn powershell_quoting_is_literal() {
+        let q = |a: &str| Shell::PowerShell.quote(a);
+        assert_eq!(q("localhost/app:1.0"), "localhost/app:1.0");
+        assert_eq!(q(r"C:\Users\ana\app"), r"C:\Users\ana\app");
+        assert_eq!(q(r"C:\Program Files\app"), r#""C:\Program Files\app""#);
+        assert_eq!(q("a,b"), "\"a,b\"");
+        assert_eq!(q("@x"), "\"@x\"");
+        assert_eq!(q(""), "\"\"");
+        assert_eq!(q("$env:PATH"), "'$env:PATH'");
+        assert_eq!(q("`n"), "'`n'");
+        assert_eq!(q("say \"hi\""), "'say \"hi\"'");
+        assert_eq!(q("it's $x"), "'it''s $x'");
     }
 
     #[test]
