@@ -147,6 +147,32 @@ pub fn image_inspect_command(id: &str) -> PodmanCommand {
     PodmanCommand::new(["image", "inspect", "--format", "json", "--", id])
 }
 
+/// `podman image rm`. Con `force` también elimina los contenedores que usan la imagen.
+pub fn image_rm_command(id: &str, force: bool) -> PodmanCommand {
+    let mut args: Vec<String> = vec!["image".into(), "rm".into()];
+    if force {
+        args.push("--force".into());
+    }
+    args.extend(["--".into(), id.into()]);
+    PodmanCommand { args }
+}
+
+/// `podman image prune --force`: sin `all`, solo las imágenes colgantes (sin etiqueta y sin
+/// contenedores); con `all`, todas las que no usa ningún contenedor. `--force` evita la
+/// pregunta interactiva de podman (la confirmación la hace la app).
+pub fn image_prune_command(all: bool) -> PodmanCommand {
+    let mut args: Vec<String> = vec!["image".into(), "prune".into(), "--force".into()];
+    if all {
+        args.push("--all".into());
+    }
+    PodmanCommand { args }
+}
+
+/// IDs de las imágenes eliminadas según la salida de `podman image prune` (uno por línea).
+pub fn parse_pruned_ids(out: &str) -> Vec<String> {
+    out.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
+}
+
 pub fn image_history_command(id: &str) -> PodmanCommand {
     PodmanCommand::new(["image", "history", "--no-trunc", "--format", "json", "--", id])
 }
@@ -329,6 +355,16 @@ mod tests {
         assert_eq!(o.build_args, [BuildArg { name: "A".into(), value: "".into() }]);
         assert!(o.no_cache && o.tag.is_none());
         assert_eq!(serde_json::from_str::<BuildOptions>("{}").unwrap(), BuildOptions::default());
+    }
+
+    #[test]
+    fn image_rm_and_prune() {
+        assert_eq!(image_rm_command("abc", false).to_shell_string(Shell::Posix), "podman image rm -- abc");
+        assert_eq!(image_rm_command("-x", true).args, ["image", "rm", "--force", "--", "-x"]);
+        assert_eq!(image_prune_command(false).to_shell_string(Shell::Posix), "podman image prune --force");
+        assert_eq!(image_prune_command(true).to_shell_string(Shell::Posix), "podman image prune --force --all");
+        assert_eq!(parse_pruned_ids("aaa\n\n bbb \n"), ["aaa", "bbb"]);
+        assert!(parse_pruned_ids("").is_empty());
     }
 
     #[test]

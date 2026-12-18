@@ -43,4 +43,7 @@ pub trait PodmanBackend: Send + Sync {
     async fn kube_generate(&self, id: &str) -> Result<String, PodmanError>;
     async fn inspect_image(&self, id: &str) -> Result<Box<RawValue>, PodmanError>;
     async fn image_history(&self, id: &str) -> Result<Vec<HistoryEntry>, PodmanError>;
+    async fn remove_image(&self, id: &str, force: bool) -> Result<(), PodmanError>;
+    /// Devuelve los IDs de las imágenes eliminadas.
+    async fn prune_images(&self, all: bool) -> Result<Vec<String>, PodmanError>;
 }

@@ -13,7 +13,7 @@ use tokio::task::JoinHandle;
 
 use crate::podman::cli::{build_command, CliBackend};
 use crate::podman::command::{
-    image_build_command, image_history_command, image_inspect_command, inspect_command, kube_generate_command, logs_command,
+    image_build_command, image_history_command, image_prune_command, image_rm_command, image_inspect_command, inspect_command, kube_generate_command, logs_command,
     search_command, stats_command, BuildOptions, ContainerAction,
 };
 use crate::podman::containerfile;
@@ -58,6 +58,18 @@ pub async fn list_images(state: State<'_, AppState>) -> Result<Vec<ImageSummary>
     state.backend.list_images().await
 }
 
+/// Elimina una imagen (`podman image rm`); con `force` también sus contenedores.
+#[tauri::command]
+pub async fn remove_image(state: State<'_, AppState>, id: String, force: bool) -> Result<(), PodmanError> {
+    state.backend.remove_image(&id, force).await
+}
+
+/// `podman image prune`; devuelve los IDs eliminados.
+#[tauri::command]
+pub async fn prune_images(state: State<'_, AppState>, all: bool) -> Result<Vec<String>, PodmanError> {
+    state.backend.prune_images(all).await
+}
+
 #[tauri::command]
 pub async fn list_volumes(state: State<'_, AppState>) -> Result<Vec<VolumeSummary>, PodmanError> {
     state.backend.list_volumes().await
@@ -83,6 +95,8 @@ pub enum PreviewKind {
     Kube,
     ImageInspect,
     ImageHistory,
+    ImageRm { force: bool },
+    ImagePrune { all: bool },
     Build {
         /// Containerfile guardado en disco; sin él se muestra `Containerfile`.
         file: Option<String>,
@@ -106,6 +120,8 @@ pub fn preview_command(kind: PreviewKind, target: Option<String>) -> String {
         PreviewKind::Kube => kube_generate_command(&t).to_display_string(),
         PreviewKind::ImageInspect => image_inspect_command(&t).to_display_string(),
         PreviewKind::ImageHistory => image_history_command(&t).to_display_string(),
+        PreviewKind::ImageRm { force } => image_rm_command(&t, force).to_display_string(),
+        PreviewKind::ImagePrune { all } => image_prune_command(all).to_display_string(),
         PreviewKind::Build { file, context, options } => {
             let file = non_empty(file).unwrap_or_else(|| "Containerfile".into());
             let context = non_empty(context).unwrap_or_else(|| ".".into());

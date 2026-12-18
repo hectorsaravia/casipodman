@@ -13,6 +13,8 @@ pub fn run() {
             commands::list_containers,
             commands::container_action,
             commands::list_images,
+            commands::remove_image,
+            commands::prune_images,
             commands::list_volumes,
             commands::search_images,
             commands::inspect_container,
