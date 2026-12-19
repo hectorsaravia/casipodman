@@ -10,10 +10,10 @@ Principio de diseño distintivo: **transparencia**. Cada acción de la UI muestr
 - Listar contenedores (nombre, imagen, estado, puertos, creado), con filtro de detenidos y refresco automático.
 - Acciones: start, stop, restart, eliminar. Cada una con flecha para copiar el comando.
 - Logs de contenedor con seguimiento en vivo.
-- Listar imágenes y volúmenes.
+- Listar imágenes y volúmenes. Eliminar imágenes (con `--force` opcional) y limpiar las que no se usan (`podman image prune`, con `--all` opcional), siempre con confirmación.
 - Detectar y explicar fallos: Podman no instalado, `podman machine` detenida.
 
-**Posteriores**: pods, redes, stats/CPU/RAM, eventos en streaming, exec/terminal, crear contenedor desde formulario, pull/eliminar imágenes, soporte compose/Quadlet, conexiones remotas.
+**Posteriores**: pods, redes, stats/CPU/RAM, eventos en streaming, exec/terminal, crear contenedor desde formulario, pull de imágenes, soporte compose/Quadlet, conexiones remotas.
 
 ## 3. Requisitos no funcionales
 - Multiplataforma: mismo código en Windows (podman machine sobre WSL/Hyper-V) y Linux (rootless nativo).
@@ -64,7 +64,7 @@ trait PodmanBackend ── CliBackend (MVP)  ·  RestBackend (futuro: socket/pip
 ## 8. Roadmap
 1. **Fase 0** (hecha): scaffold Tauri+Vue.
 2. **Fase 1 (MVP)**: backend CLI, contenedores, acciones con copia de comando, logs, imágenes/volúmenes.
-3. **Fase 2**: pods, redes, stats, pull/rm de imágenes, estados vacíos y toasts.
+3. **Fase 2**: pods, redes, stats, pull/rm de imágenes, estados vacíos y toasts. Hecho: stats, rm y prune de imágenes, toasts.
 4. **Fase 3**: backend REST con eventos, crear contenedor, exec.
 5. **Fase 4**: empaquetado y CI hechos: releases en GitHub con NSIS/MSI, AppImage/deb/rpm; ver [RELEASES.md](RELEASES.md). Pendiente: CSP, firma en Windows y auto-actualizador.
 

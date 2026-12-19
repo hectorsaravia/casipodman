@@ -6,8 +6,8 @@ use serde_json::value::RawValue;
 use tokio::process::Command;
 
 use super::command::{
-    image_history_command, image_inspect_command, inspect_command, kube_generate_command, search_command,
-    ContainerAction, PodmanCommand,
+    image_history_command, image_inspect_command, image_prune_command, image_rm_command, inspect_command,
+    kube_generate_command, parse_pruned_ids, search_command, ContainerAction, PodmanCommand,
 };
 use super::containerfile::HistoryEntry;
 use super::models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
@@ -202,6 +202,14 @@ impl PodmanBackend for CliBackend {
 
     async fn image_history(&self, id: &str) -> Result<Vec<HistoryEntry>, PodmanError> {
         self.run_cmd_json(&image_history_command(id)).await
+    }
+
+    async fn remove_image(&self, id: &str, force: bool) -> Result<(), PodmanError> {
+        self.run(&image_rm_command(id, force)).await.map(|_| ())
+    }
+
+    async fn prune_images(&self, all: bool) -> Result<Vec<String>, PodmanError> {
+        Ok(parse_pruned_ids(&self.run(&image_prune_command(all)).await?))
     }
 }
 

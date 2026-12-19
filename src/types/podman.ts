@@ -20,6 +20,8 @@ export interface ImageSummary {
   RepoTags: string[] | null;
   Size: number;
   Created: number;
+  /** Contenedores (en cualquier estado) que usan la imagen. */
+  Containers: number;
 }
 
 export interface VolumeSummary {
@@ -51,6 +53,8 @@ export type PreviewKind =
   | { kind: "kube" }
   | { kind: "image_inspect" }
   | { kind: "image_history" }
+  | { kind: "image_rm"; force: boolean }
+  | { kind: "image_prune"; all: boolean }
   | { kind: "build"; file?: string; context?: string; options: BuildOptions }
   | { kind: "start_machine" }
   | { kind: "search" };

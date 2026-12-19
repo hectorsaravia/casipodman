@@ -19,6 +19,9 @@ export const listContainers = (all: boolean) => invoke<ContainerSummary[]>("list
 export const containerAction = (id: string, action: ContainerAction) =>
   invoke<void>("container_action", { id, action });
 export const listImages = () => invoke<ImageSummary[]>("list_images");
+export const removeImage = (id: string, force: boolean) => invoke<void>("remove_image", { id, force });
+/** Devuelve los IDs de las imágenes eliminadas. */
+export const pruneImages = (all: boolean) => invoke<string[]>("prune_images", { all });
 export const listVolumes = () => invoke<VolumeSummary[]>("list_volumes");
 export const searchImages = (term: string) => invoke<SearchResult[]>("search_images", { term });
 export const inspectContainer = (id: string) => invoke<ContainerInspect>("inspect_container", { id });

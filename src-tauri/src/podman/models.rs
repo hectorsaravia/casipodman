@@ -44,6 +44,9 @@ pub struct ImageSummary {
     pub size: i64,
     #[serde(default)]
     pub created: i64,
+    /// Contenedores (en cualquier estado) que usan la imagen.
+    #[serde(default)]
+    pub containers: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -184,9 +187,34 @@ mod tests {
     }
 
     #[test]
+    fn parses_podman_images_with_containers() {
+        // Formato de `podman images --format json` (podman 4/5).
+        let json = r#"[{
+            "Id": "9c7a54a9a43cca047013b82af109fe963fde787f63f9e016fdc3384500c2823d",
+            "ParentId": "",
+            "RepoTags": ["docker.io/library/alpine:latest", "localhost/mi-alpine:1"],
+            "RepoDigests": ["docker.io/library/alpine@sha256:77726ef6b57ddf65bb551896826ec38bc3e53f75cdde31354fbffb4f25238ebd"],
+            "Size": 8077462,
+            "SharedSize": 0,
+            "VirtualSize": 8077462,
+            "Labels": null,
+            "Containers": 2,
+            "Names": ["docker.io/library/alpine:latest", "localhost/mi-alpine:1"],
+            "Digest": "sha256:77726ef6b57ddf65bb551896826ec38bc3e53f75cdde31354fbffb4f25238ebd",
+            "History": ["docker.io/library/alpine:latest"],
+            "Created": 1718812800,
+            "CreatedAt": "2024-06-19T16:00:00Z"
+        }]"#;
+        let i: Vec<ImageSummary> = serde_json::from_str(json).unwrap();
+        assert_eq!(i[0].containers, 2);
+        assert_eq!(i[0].repo_tags.as_deref().map(<[String]>::len), Some(2));
+    }
+
+    #[test]
     fn parses_image_and_volume() {
         let i: Vec<ImageSummary> = serde_json::from_str(r#"[{"Id":"i","RepoTags":null,"Size":5,"Created":1}]"#).unwrap();
         assert_eq!(i[0].size, 5);
+        assert_eq!(i[0].containers, 0);
         let v: Vec<VolumeSummary> = serde_json::from_str(r#"[{"Name":"v","Driver":"local","Mountpoint":"/x","CreatedAt":"t"}]"#).unwrap();
         assert_eq!(v[0].name, "v");
     }

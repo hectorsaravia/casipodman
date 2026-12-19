@@ -34,7 +34,7 @@ src/                         Frontend (Vue + TS)
   types/podman.ts            Tipos que reflejan los modelos serializados de Rust
   views/                     Una vista por ruta (Containers, ContainerDetail, Images, ImageDetail,
                              Volumes, Search, FileViewer, Build)
-  components/                Componentes propios (ActionButton, CodePanel, CodeViewer, LogsPanel, StatsChart)
+  components/                Componentes propios (ActionButton, CodePanel, CodeViewer, CommandPreview, LogsPanel, StatsChart)
   components/ui/             Componentes generados por shadcn-vue (no editarlos a mano salvo necesidad)
   composables/               Estado reutilizable (useBuild, useContainerStats)
   lib/                       Utilidades (format, code-language, utils/cn)
@@ -81,7 +81,7 @@ Vue (views/components) ──► src/api/podman.ts ──invoke / listen / Chann
 
 ### Comandos Tauri actuales
 
-`system_info`, `list_containers`, `container_action` (start/stop/restart/rm), `list_images`, `list_volumes`, `search_images`, `inspect_container`, `inspect_image`, `image_containerfile`, `kube_generate`, `preview_command`, `start_logs`, `stop_logs`, `start_stats`, `stop_stats`, `read_text_file`, `write_text_file`, `start_build`, `cancel_build`.
+`system_info`, `list_containers`, `container_action` (start/stop/restart/rm), `list_images`, `remove_image`, `prune_images`, `list_volumes`, `search_images`, `inspect_container`, `inspect_image`, `image_containerfile`, `kube_generate`, `preview_command`, `start_logs`, `stop_logs`, `start_stats`, `stop_stats`, `read_text_file`, `write_text_file`, `start_build`, `cancel_build`.
 
 Para añadir uno:
 1. Construye el `PodmanCommand` en `podman/command.rs` (con test de los argumentos).
@@ -97,7 +97,7 @@ Para añadir uno:
 |---|---|
 | `/containers` | Lista de contenedores con acciones y refresco cada 4 s |
 | `/containers/:id/:tab?` | Detalle; pestañas `summary`, `stats`, `logs`, `yaml` (Kubernetes), `inspect` |
-| `/images` | Lista de imágenes |
+| `/images` | Lista de imágenes; (i) abre el detalle, papelera (`remove_image`, `--force` opcional) y **Limpiar** (`prune_images`, `--all` opcional) con confirmación y comando copiable (`CommandPreview`) |
 | `/images/:id/:tab?` | Detalle; pestañas `summary`, `containerfile`, `inspect` |
 | `/volumes` | Lista de volúmenes |
 | `/search` | `podman search` y construir a partir de una imagen |
@@ -133,7 +133,8 @@ Lo mismo que corre la CI (`.github/workflows/ci.yml`):
 - **Commits**: estilo Conventional Commits en español (`feat: …`, `fix: …`, `test: …`, `chore: …`), con un cuerpo que explique el porqué cuando no sea obvio.
 - **Frontend**: Composition API con `<script setup lang="ts">`; alias `@/` → `src/`. Toda llamada a Tauri pasa por `src/api/podman.ts`. Componentes base con shadcn-vue (`pnpm exec shadcn-vue add <componente>`), colores desde las variables CSS de `src/style.css` (tema claro y oscuro).
 - **Backend**: funciones puras y testeables para construir comandos y parsear salidas; los tests viven en el mismo archivo (`#[cfg(test)]`).
-- **Transparencia**: toda acción de la UI que ejecute podman debe ofrecer copiar su comando equivalente.
+- **Transparencia**: toda acción de la UI que ejecute podman debe ofrecer copiar su comando equivalente (`ActionButton` en botones, `CommandPreview` dentro de diálogos).
+- **Diálogos de confirmación**: `AlertDialogAction` cierra el diálogo *antes* de ejecutar su `@click`. Controla la apertura con un `ref` booleano propio (`v-model:open`) y no limpies el elemento seleccionado al cerrar, o el handler de confirmar lo verá vacío.
 - **Multiplataforma**: cualquier cambio en procesos, rutas o entorno debe funcionar en Windows (con `podman machine`) y Linux (rootless). Usa `#[cfg(windows)]` / `#[cfg(target_os = "linux")]` cuando haga falta.
 - **Seguridad**: sin shell, acciones validadas contra listas cerradas (enums), capabilities mínimas. La CSP sigue en `null` y está pendiente de endurecer.
 

@@ -49,7 +49,10 @@ const showAll = ref(true);
 const error = ref("");
 const busy = ref("");
 const logsFor = ref<{ id: string; name: string } | null>(null);
+// AlertDialogAction cierra el diálogo antes de que corra su @click: el estado de abierto va
+// aparte para que `toDelete` siga disponible en confirmDelete.
 const toDelete = ref<ContainerSummary | null>(null);
+const deleteOpen = ref(false);
 const sorting = ref<SortingState>([{ id: "name", desc: false }]);
 const filter = ref("");
 let timer: number | undefined;
@@ -135,9 +138,14 @@ async function copyCommand(c: ContainerAction | "logs", id: string) {
   }
 }
 
+function askDelete(c: ContainerSummary) {
+  toDelete.value = c;
+  deleteOpen.value = true;
+}
+
 function confirmDelete() {
   const c = toDelete.value;
-  toDelete.value = null;
+  deleteOpen.value = false;
   if (c) run(c, "rm");
 }
 
@@ -253,7 +261,7 @@ onBeforeUnmount(() => clearInterval(timer));
                         </DropdownMenuSubContent>
                       </DropdownMenuSub>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem variant="destructive" @select="toDelete = row.original">
+                      <DropdownMenuItem variant="destructive" @select="askDelete(row.original)">
                         <Trash2 /> Eliminar
                       </DropdownMenuItem>
                     </DropdownMenuContent>
@@ -273,7 +281,7 @@ onBeforeUnmount(() => clearInterval(timer));
 
     <LogsPanel v-if="logsFor" :key="logsFor.id" :id="logsFor.id" :name="logsFor.name" @close="logsFor = null" />
 
-    <AlertDialog :open="!!toDelete" @update:open="(o) => { if (!o) toDelete = null }">
+    <AlertDialog v-model:open="deleteOpen">
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>¿Eliminar el contenedor {{ toDelete ? nameOf(toDelete) : "" }}?</AlertDialogTitle>
