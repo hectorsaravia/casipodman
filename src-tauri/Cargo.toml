@@ -1,6 +1,6 @@
 [package]
 name = "casipodman"
-version = "0.4.0"
+version = "0.5.0"
 description = "Interfaz visual para Podman"
 authors = ["hectorsaravia"]
 repository = "https://github.com/hectorsaravia/casipodman"
