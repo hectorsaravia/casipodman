@@ -14,7 +14,8 @@
       {
         "title": "Casipodman",
         "width": 1200,
-        "height": 780
+        "height": 780,
+        "visible": false
       }
     ],
     "security": {

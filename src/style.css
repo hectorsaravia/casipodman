@@ -132,6 +132,9 @@
     }
 }
 html, body, #app { height: 100%; margin: 0; }
+/* Controles nativos (select, barras de desplazamiento…) con los colores del tema. */
+:root { color-scheme: light; }
+.dark { color-scheme: dark; }
 html { font-size: 14px; }
 
 @layer base {
