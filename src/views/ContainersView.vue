@@ -105,12 +105,24 @@ const table = useVueTable({
   onGlobalFilterChange: update(filter),
 });
 
+// Refrescos en curso (el temporizador no lanza otro si podman va lento o está colgado)
+// y número del último, para descartar respuestas que lleguen tarde y fuera de orden.
+let inFlight = 0;
+let latest = 0;
+
 async function refresh() {
+  const mine = ++latest;
+  inFlight++;
   try {
-    containers.value = await listContainers(showAll.value);
-    error.value = "";
+    const list = await listContainers(showAll.value);
+    if (mine === latest) {
+      containers.value = list;
+      error.value = "";
+    }
   } catch (e) {
-    error.value = errorMessage(e);
+    if (mine === latest) error.value = errorMessage(e);
+  } finally {
+    inFlight--;
   }
 }
 
@@ -156,7 +168,7 @@ function setShowAll(v: boolean | "indeterminate") {
 
 onMounted(() => {
   refresh();
-  timer = window.setInterval(refresh, 4000);
+  timer = window.setInterval(() => inFlight || refresh(), 4000);
 });
 onBeforeUnmount(() => clearInterval(timer));
 </script>

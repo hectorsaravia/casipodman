@@ -15,8 +15,22 @@ const follow = ref(true);
 const box = ref<HTMLElement | null>(null);
 const error = ref("");
 const unlisten: UnlistenFn[] = [];
+// Las líneas llegan de una en una; se acumulan aquí y se pintan una vez por fotograma,
+// para no redibujar todo el texto con cada línea cuando el contenedor escribe mucho.
+let pending: string[] = [];
+let frame = 0;
+
+function flush() {
+  frame = 0;
+  lines.value = lines.value.concat(pending).slice(-MAX_LINES);
+  pending = [];
+  nextTick(() => {
+    if (box.value) box.value.scrollTop = box.value.scrollHeight;
+  });
+}
 
 async function begin() {
+  pending = [];
   lines.value = [];
   error.value = "";
   try {
@@ -29,11 +43,10 @@ async function begin() {
 onMounted(async () => {
   unlisten.push(
     await onLogLine(props.id, (l) => {
-      lines.value.push(l);
-      if (lines.value.length > MAX_LINES) lines.value.splice(0, lines.value.length - MAX_LINES);
-      nextTick(() => {
-        if (box.value) box.value.scrollTop = box.value.scrollHeight;
-      });
+      pending.push(l);
+      // Con la ventana minimizada no hay fotogramas: que el búfer no crezca sin límite.
+      if (pending.length > 2 * MAX_LINES) pending = pending.slice(-MAX_LINES);
+      frame ||= requestAnimationFrame(flush);
     }),
     await onLogEnd(props.id, () => {}),
   );
@@ -42,6 +55,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   unlisten.forEach((u) => u());
+  cancelAnimationFrame(frame);
   stopLogs(props.id);
 });
 </script>

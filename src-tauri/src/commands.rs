@@ -157,7 +157,11 @@ pub async fn start_logs(app: AppHandle, state: State<'_, AppState>, id: String, 
         let _ = child.wait().await;
         let _ = app.emit(&format!("{event}/end"), ());
     });
-    state.log_tasks.lock().await.insert(id, handle);
+    // Dos `start_logs` a la vez para el mismo id pasan los dos el `stop` de arriba:
+    // la tarea que se reemplaza aquí se aborta, o quedaría viva sin control.
+    if let Some(old) = state.log_tasks.lock().await.insert(id, handle) {
+        old.abort();
+    }
     Ok(())
 }
 
@@ -236,7 +240,10 @@ pub async fn start_stats(state: State<'_, AppState>, id: String, on_event: Chann
         }
         let _ = on_event.send(StatsEvent::End);
     });
-    state.stats_tasks.lock().await.insert(id, handle);
+    // Igual que en `start_logs`: no dejar viva una tarea reemplazada.
+    if let Some(old) = state.stats_tasks.lock().await.insert(id, handle) {
+        old.abort();
+    }
     Ok(())
 }
 
