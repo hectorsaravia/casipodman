@@ -2,7 +2,7 @@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { RouterLink } from "vue-router";
-import { Hammer } from "@lucide/vue";
+import { Hammer, Play } from "@lucide/vue";
 import { ref } from "vue";
 import { searchImages, errorMessage } from "../api/podman";
 import type { SearchResult } from "../types/podman";
@@ -55,7 +55,10 @@ async function search() {
           <td>{{ r.Description }}</td>
           <td>{{ r.Stars }}</td>
           <td>{{ r.Official ? "Sí" : "" }}</td>
-          <td class="text-right">
+          <td class="text-right whitespace-nowrap">
+            <Button as-child variant="outline" size="xs" class="mr-1" title="Ejecutar un contenedor de esta imagen (la descarga si hace falta)">
+              <RouterLink :to="{ name: 'run', query: { image: r.Name } }"><Play /> Ejecutar</RouterLink>
+            </Button>
             <Button as-child variant="outline" size="xs" title="Construir una imagen a partir de esta">
               <RouterLink :to="{ name: 'build', query: { base: r.Name } }"><Hammer /> Construir</RouterLink>
             </Button>

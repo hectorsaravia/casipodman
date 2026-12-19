@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::value::RawValue;
 
-use command::ContainerAction;
+use command::{ContainerAction, RunOptions};
 use containerfile::HistoryEntry;
 use models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
 
@@ -46,4 +46,6 @@ pub trait PodmanBackend: Send + Sync {
     async fn remove_image(&self, id: &str, force: bool) -> Result<(), PodmanError>;
     /// Devuelve los IDs de las imágenes eliminadas.
     async fn prune_images(&self, all: bool) -> Result<Vec<String>, PodmanError>;
+    /// Crea y arranca un contenedor (`podman run --detach`); devuelve su ID.
+    async fn run_container(&self, opts: &RunOptions) -> Result<String, PodmanError>;
 }

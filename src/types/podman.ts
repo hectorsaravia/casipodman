@@ -55,6 +55,7 @@ export type PreviewKind =
   | { kind: "image_history" }
   | { kind: "image_rm"; force: boolean }
   | { kind: "image_prune"; all: boolean }
+  | { kind: "run"; options: RunOptions }
   | { kind: "build"; file?: string; context?: string; options: BuildOptions }
   | { kind: "start_machine" }
   | { kind: "search" };
@@ -118,3 +119,35 @@ export interface BuildRequest {
 export type BuildEvent =
   | { kind: "line"; text: string }
   | { kind: "done"; success: boolean; image_id: string | null; error: string | null };
+
+/** Un `--publish [ip:][puerto_host:]puerto_contenedor[/protocolo]`. */
+export interface PublishPort {
+  /** Vacía = todas las IP del host. */
+  host_ip?: string;
+  /** Sin él, podman elige un puerto libre. */
+  host_port?: number;
+  container_port: number;
+  protocol: "tcp" | "udp" | "sctp";
+}
+
+/** Un `--env NOMBRE=VALOR`. */
+export interface EnvVar {
+  name: string;
+  value: string;
+}
+
+/** Un `--volume origen:destino[:ro]`; origen = ruta absoluta del host o nombre de volumen. */
+export interface VolumeMount {
+  source: string;
+  target: string;
+  read_only: boolean;
+}
+
+/** Opciones de `podman run --detach` (`RunOptions` en Rust). */
+export interface RunOptions {
+  image: string;
+  name?: string;
+  ports: PublishPort[];
+  env: EnvVar[];
+  volumes: VolumeMount[];
+}

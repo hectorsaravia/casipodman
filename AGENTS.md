@@ -33,7 +33,7 @@ src/                         Frontend (Vue + TS)
   api/podman.ts              Único punto de llamada a Tauri (invoke / listen / Channel)
   types/podman.ts            Tipos que reflejan los modelos serializados de Rust
   views/                     Una vista por ruta (Containers, ContainerDetail, Images, ImageDetail,
-                             Volumes, Search, FileViewer, Build)
+                             Volumes, Search, Run, FileViewer, Build)
   components/                Componentes propios (ActionButton, CodePanel, CodeViewer, CommandPreview, LogsPanel, StatsChart)
   components/ui/             Componentes generados por shadcn-vue (no editarlos a mano salvo necesidad)
   composables/               Estado reutilizable (useBuild, useContainerStats)
@@ -76,12 +76,13 @@ Vue (views/components) ──► src/api/podman.ts ──invoke / listen / Chann
   - Logs: tarea tokio por contenedor que emite eventos `logs://<id>` y `logs://<id>/end`; se cancela con `stop_logs`.
   - Stats y build: `tauri::ipc::Channel` (`start_stats`/`stop_stats`, `start_build`/`cancel_build`). La primera línea de la salida de build es `$ <comando>` (el que se ejecuta, con rutas temporales); `useBuild` guarda las últimas 5000 líneas y cuenta las descartadas (`droppedLines`) para el log copiado o guardado.
 - **Opciones de build**: `BuildOptions` (`podman/command.rs`: etiqueta, `--platform`, `--target`, `--build-arg`, `--no-cache`) la comparten `start_build` y `preview_command`, así que el comando copiado lleva las mismas opciones; si el Containerfile está guardado, `preview_command` recibe su ruta (`file`) para usarla en `--file`. Una opción nueva de `podman build` se añade ahí (con test), en `BuildOptions` de `src/types/podman.ts` y en `options()` de `useBuild`. `start_build` valida `--target`, `--platform` (una sola, `os/arquitectura[/variante]`) y los nombres de `--build-arg` (`BuildOptions::validate`), y la vista repite la validación.
+- **Opciones de run**: `RunOptions` (`podman/command.rs`: imagen, `--name`, `--publish`, `--env`, `--volume`) la comparten `run_container` y `preview_command`. El contenedor siempre se crea con `--detach` (la app no se queda esperando; su salida se ve en la pestaña Logs) y la imagen va tras `--`. `RunOptions::validate` comprueba el nombre, los puertos (1–65535, IP válida, sin puerto del host repetido), las variables y los volúmenes (origen: ruta absoluta del host, también `C:\…`, o nombre de volumen; destino: ruta absoluta del contenedor), y `RunView` repite la validación. Una opción nueva de `podman run` se añade ahí (con test), en `RunOptions` de `src/types/podman.ts` y en `options` de `RunView.vue`.
 - **Modelos tolerantes**: campos opcionales con `#[serde(default)]`, porque el JSON de podman cambia entre versiones. Inspect de contenedor e imagen se devuelve como `RawValue` para conservar el orden de las claves.
 - **Fechas**: WebKit en Linux no acepta más de 3 decimales en fechas ISO; recórtalas antes de parsear en el frontend.
 
 ### Comandos Tauri actuales
 
-`system_info`, `list_containers`, `container_action` (start/stop/restart/rm), `list_images`, `remove_image`, `prune_images`, `list_volumes`, `search_images`, `inspect_container`, `inspect_image`, `image_containerfile`, `kube_generate`, `preview_command`, `start_logs`, `stop_logs`, `start_stats`, `stop_stats`, `read_text_file`, `write_text_file`, `start_build`, `cancel_build`.
+`system_info`, `list_containers`, `container_action` (start/stop/restart/rm), `list_images`, `remove_image`, `prune_images`, `run_container`, `list_volumes`, `search_images`, `inspect_container`, `inspect_image`, `image_containerfile`, `kube_generate`, `preview_command`, `start_logs`, `stop_logs`, `start_stats`, `stop_stats`, `read_text_file`, `write_text_file`, `start_build`, `cancel_build`.
 
 Para añadir uno:
 1. Construye el `PodmanCommand` en `podman/command.rs` (con test de los argumentos).
@@ -100,7 +101,8 @@ Para añadir uno:
 | `/images` | Lista de imágenes; (i) abre el detalle, papelera (`remove_image`, `--force` opcional) y **Limpiar** (`prune_images`, `--all` opcional) con confirmación y comando copiable (`CommandPreview`) |
 | `/images/:id/:tab?` | Detalle; pestañas `summary`, `containerfile`, `inspect` |
 | `/volumes` | Lista de volúmenes |
-| `/search` | `podman search` y construir a partir de una imagen |
+| `/search` | `podman search`; ejecutar o construir a partir de una imagen |
+| `/run` | `podman run --detach` con imagen (`?image=`, desde Contenedores, Imágenes, detalle de imagen o Buscar), `--name`, `--publish` (sugeridos desde los `EXPOSE` de la imagen si está en local), `--env` y `--volume`; comando copiable (`CommandPreview`) y, al crearlo, abre la pestaña Logs del contenedor |
 | `/files` | Abrir y ver archivos de texto (YAML, Containerfile/Dockerfile, JSON…) |
 | `/build` | `podman build` con etiqueta, contexto, `--target`, `--platform`, `--build-arg` y `--no-cache`; guardar el Containerfile en disco (Ctrl+S / Ctrl+Mayús+S, `write_text_file`); salida en vivo que se puede copiar o guardar (estado en `useBuild`, sobrevive a cambiar de vista) |
 

@@ -1,5 +1,5 @@
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from "vue-router";
-import { Box, FileCode, Hammer, HardDrive, Layers, Search } from "@lucide/vue";
+import { Box, FileCode, Hammer, HardDrive, Layers, Play, Search } from "@lucide/vue";
 
 // Las vistas principales; App.vue construye la barra lateral a partir de su `meta`.
 export const mainRoutes = [
@@ -7,6 +7,7 @@ export const mainRoutes = [
   { path: "/images", name: "images", component: () => import("./views/ImagesView.vue"), meta: { label: "Imágenes", icon: Layers } },
   { path: "/volumes", name: "volumes", component: () => import("./views/VolumesView.vue"), meta: { label: "Volúmenes", icon: HardDrive } },
   { path: "/search", name: "search", component: () => import("./views/SearchView.vue"), meta: { label: "Buscar", icon: Search } },
+  { path: "/run", name: "run", component: () => import("./views/RunView.vue"), meta: { label: "Ejecutar", icon: Play } },
   { path: "/files", name: "files", component: () => import("./views/FileViewerView.vue"), meta: { label: "Archivos", icon: FileCode } },
   { path: "/build", name: "build", component: () => import("./views/BuildView.vue"), meta: { label: "Construir", icon: Hammer } },
 ] satisfies RouteRecordRaw[];

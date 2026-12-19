@@ -11,7 +11,7 @@ import {
   type Updater,
 } from "@tanstack/vue-table";
 import { toast } from "vue-sonner";
-import { ArrowDown, ArrowUp, ArrowUpDown, Copy, FileJson, Info, MoreHorizontal, RotateCw, ScrollText, Trash2 } from "@lucide/vue";
+import { ArrowDown, ArrowUp, ArrowUpDown, Copy, FileJson, Info, MoreHorizontal, Play, RotateCw, ScrollText, Trash2 } from "@lucide/vue";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { listContainers, containerAction, previewCommand, errorMessage } from "@/api/podman";
 import type { ContainerAction, ContainerSummary } from "@/types/podman";
@@ -182,6 +182,9 @@ onBeforeUnmount(() => clearInterval(timer));
         <Checkbox :model-value="showAll" @update:model-value="setShowAll" />
         Mostrar detenidos
       </label>
+      <Button as-child size="sm" title="Crear y arrancar un contenedor (podman run)">
+        <RouterLink :to="{ name: 'run' }"><Play /> Ejecutar</RouterLink>
+      </Button>
     </div>
     <p v-if="error" class="px-4 pb-2 text-sm text-destructive">{{ error }}</p>
 
