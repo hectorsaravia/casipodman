@@ -11,7 +11,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
-use crate::podman::cli::{build_command, CliBackend};
+use crate::podman::cli::{build_command, spawn_error, CliBackend};
 use crate::podman::command::{
     image_build_command, image_history_command, image_prune_command, image_rm_command, image_inspect_command, inspect_command, kube_generate_command, logs_command,
     search_command, stats_command, BuildOptions, ContainerAction,
@@ -138,7 +138,7 @@ pub async fn start_logs(app: AppHandle, state: State<'_, AppState>, id: String, 
     let cmd = logs_command(&id, follow, 500);
     let mut child = build_command(state.backend.binary(), &cmd)
         .spawn()
-        .map_err(|e| PodmanError::Unavailable(e.to_string()))?;
+        .map_err(spawn_error)?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let event = format!("logs://{id}");
@@ -205,7 +205,7 @@ pub async fn start_stats(state: State<'_, AppState>, id: String, on_event: Chann
     let cmd = stats_command(&id, STATS_INTERVAL_SECS);
     let mut child = build_command(state.backend.binary(), &cmd)
         .spawn()
-        .map_err(|e| PodmanError::Unavailable(e.to_string()))?;
+        .map_err(spawn_error)?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take().map(|s| {
         tokio::spawn(async move {
@@ -380,9 +380,13 @@ pub async fn start_build(
     // La salida empieza con el comando exacto que se ejecuta (rutas temporales incluidas),
     // para que el log guardado diga cómo se obtuvo.
     let _ = on_event.send(BuildEvent::Line { text: format!("$ {}", cmd.to_display_string()) });
-    let mut child = build_command(state.backend.binary(), &cmd)
-        .spawn()
-        .map_err(|e| PodmanError::Unavailable(e.to_string()))?;
+    let mut child = match build_command(state.backend.binary(), &cmd).spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            let _ = tokio::fs::remove_dir_all(&dir).await;
+            return Err(spawn_error(e));
+        }
+    };
     let stdout = child.stdout.take().map(|s| pump_build(on_event.clone(), s));
     let stderr = child.stderr.take().map(|s| pump_build(on_event.clone(), s));
 

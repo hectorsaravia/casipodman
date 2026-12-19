@@ -65,6 +65,8 @@ impl Shell {
             Shell::Posix => format!("'{}'", arg.replace('\'', r"'\''")),
             // Comillas dobles cuando no hay nada que PowerShell expanda (también funcionan
             // en cmd.exe); si no, comillas simples, donde solo `'` se duplica.
+            // shortcut: Windows PowerShell 5.1 quita las `"` internas al llamar a un .exe; ningún
+            // escapado vale para 5.1 y 7.3+ a la vez, así que el README pide PowerShell 7.3+.
             Shell::PowerShell if !arg.contains(['$', '`', '"']) => format!("\"{arg}\""),
             Shell::PowerShell => format!("'{}'", arg.replace('\'', "''")),
         }
@@ -89,6 +91,23 @@ impl ContainerAction {
             Self::Rm => PodmanCommand::new(["rm", id]),
         }
     }
+}
+
+/// `podman ps`; con `all` también los contenedores detenidos.
+pub fn ps_command(all: bool) -> PodmanCommand {
+    if all {
+        PodmanCommand::new(["ps", "-a", "--format", "json"])
+    } else {
+        PodmanCommand::new(["ps", "--format", "json"])
+    }
+}
+
+pub fn images_command() -> PodmanCommand {
+    PodmanCommand::new(["images", "--format", "json"])
+}
+
+pub fn volume_ls_command() -> PodmanCommand {
+    PodmanCommand::new(["volume", "ls", "--format", "json"])
 }
 
 pub fn logs_command(id: &str, follow: bool, tail: u32) -> PodmanCommand {
@@ -430,6 +449,14 @@ mod tests {
         assert_eq!(q("`n"), "'`n'");
         assert_eq!(q("say \"hi\""), "'say \"hi\"'");
         assert_eq!(q("it's $x"), "'it''s $x'");
+    }
+
+    #[test]
+    fn list_commands() {
+        assert_eq!(ps_command(true).args, ["ps", "-a", "--format", "json"]);
+        assert_eq!(ps_command(false).args, ["ps", "--format", "json"]);
+        assert_eq!(images_command().to_shell_string(Shell::Posix), "podman images --format json");
+        assert_eq!(volume_ls_command().to_shell_string(Shell::Posix), "podman volume ls --format json");
     }
 
     #[test]
