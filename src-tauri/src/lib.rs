@@ -15,6 +15,7 @@ pub fn run() {
             commands::list_images,
             commands::remove_image,
             commands::prune_images,
+            commands::run_container,
             commands::list_volumes,
             commands::search_images,
             commands::inspect_container,

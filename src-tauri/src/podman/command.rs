@@ -291,9 +291,340 @@ pub fn image_build_command(file: &str, context: &str, opts: &BuildOptions, iidfi
     PodmanCommand { args }
 }
 
+/// Protocolo de un puerto publicado (`--publish …/udp`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PortProtocol {
+    #[default]
+    Tcp,
+    Udp,
+    Sctp,
+}
+
+/// Un `--publish [ip:][puerto_host:]puerto_contenedor[/protocolo]`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PublishPort {
+    /// IP del host en la que escuchar (p. ej. `127.0.0.1`); vacía = todas.
+    #[serde(default)]
+    pub host_ip: Option<String>,
+    /// Puerto del host; sin él, podman elige uno libre.
+    #[serde(default)]
+    pub host_port: Option<u16>,
+    pub container_port: u16,
+    #[serde(default)]
+    pub protocol: PortProtocol,
+}
+
+/// Un `--env NOMBRE=VALOR`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct EnvVar {
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+}
+
+/// Un `--volume origen:destino[:ro]`; el origen es una ruta absoluta del host o un volumen con nombre.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct VolumeMount {
+    pub source: String,
+    pub target: String,
+    #[serde(default)]
+    pub read_only: bool,
+}
+
+/// Opciones de `podman run` que elige el usuario. El contenedor siempre se lanza con
+/// `--detach`: la app no se queda esperando a que termine y su salida se ve en los logs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct RunOptions {
+    pub image: String,
+    pub name: Option<String>,
+    pub ports: Vec<PublishPort>,
+    pub env: Vec<EnvVar>,
+    pub volumes: Vec<VolumeMount>,
+}
+
+/// Nombre de contenedor o de volumen como los acepta podman: `[a-zA-Z0-9][a-zA-Z0-9_.-]*`.
+pub fn is_valid_container_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && chars.all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+}
+
+/// Nombre de variable de entorno: no vacío, sin `=`, espacios ni caracteres de control.
+pub fn is_valid_env_name(name: &str) -> bool {
+    !name.is_empty() && !name.chars().any(|c| c == '=' || c.is_whitespace() || c.is_control())
+}
+
+/// Ruta absoluta de Windows con letra de unidad (`C:\…` o `C:/…`).
+fn is_windows_absolute(path: &str) -> bool {
+    let b = path.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
+}
+
+/// Origen de `--volume`: ruta absoluta del host (POSIX o con letra de unidad de Windows) sin
+/// más `:` que el de la unidad, o el nombre de un volumen. Las rutas relativas se rechazan
+/// porque dependerían de la carpeta desde la que se lanzó la app.
+pub fn is_valid_volume_source(source: &str) -> bool {
+    if source.starts_with('/') {
+        !source.contains(':')
+    } else if is_windows_absolute(source) {
+        !source[2..].contains(':')
+    } else {
+        is_valid_container_name(source)
+    }
+}
+
+/// Destino de `--volume`: ruta absoluta dentro del contenedor, sin `:`.
+pub fn is_valid_volume_target(target: &str) -> bool {
+    target.starts_with('/') && !target.contains(':')
+}
+
+impl PublishPort {
+    fn host_ip(&self) -> Option<&str> {
+        trimmed(&self.host_ip)
+    }
+
+    /// Valor de `--publish`: `80`, `8080:80`, `127.0.0.1:8080:80`, `[::1]::53/udp`…
+    pub fn to_arg(&self) -> String {
+        let mut s = String::new();
+        if let Some(ip) = self.host_ip() {
+            if ip.contains(':') {
+                s.push_str(&format!("[{ip}]:"));
+            } else {
+                s.push_str(&format!("{ip}:"));
+            }
+        }
+        match self.host_port {
+            Some(p) => s.push_str(&format!("{p}:")),
+            None if !s.is_empty() => s.push(':'),
+            None => {}
+        }
+        s.push_str(&self.container_port.to_string());
+        match self.protocol {
+            PortProtocol::Tcp => {}
+            PortProtocol::Udp => s.push_str("/udp"),
+            PortProtocol::Sctp => s.push_str("/sctp"),
+        }
+        s
+    }
+}
+
+impl RunOptions {
+    /// Comprueba la imagen, el nombre, los puertos, las variables y los volúmenes.
+    pub fn validate(&self) -> Result<(), String> {
+        let image = self.image.trim();
+        if image.is_empty() {
+            return Err("falta la imagen".into());
+        }
+        if image.chars().any(char::is_whitespace) {
+            return Err(format!("nombre de imagen no válido: «{image}»"));
+        }
+        if let Some(n) = trimmed(&self.name).filter(|n| !is_valid_container_name(n)) {
+            return Err(format!("nombre de contenedor no válido: «{n}» (letras, números, _ . -, empezando por letra o número)"));
+        }
+
+        let mut host_ports = std::collections::HashSet::new();
+        for p in &self.ports {
+            if p.container_port == 0 {
+                return Err("el puerto del contenedor tiene que estar entre 1 y 65535".into());
+            }
+            if p.host_port == Some(0) {
+                return Err("el puerto del host tiene que estar entre 1 y 65535 (o vacío para uno libre)".into());
+            }
+            if let Some(ip) = p.host_ip().filter(|ip| ip.parse::<std::net::IpAddr>().is_err()) {
+                return Err(format!("IP del host no válida: «{ip}»"));
+            }
+            if let Some(hp) = p.host_port {
+                if !host_ports.insert((p.host_ip().unwrap_or(""), hp, p.protocol)) {
+                    return Err(format!("el puerto del host {hp} está repetido"));
+                }
+            }
+        }
+
+        let mut names = std::collections::HashSet::new();
+        for e in &self.env {
+            let name = e.name.trim();
+            if !is_valid_env_name(name) {
+                return Err(format!("nombre de variable no válido: «{name}»"));
+            }
+            if !names.insert(name) {
+                return Err(format!("variable repetida: {name}"));
+            }
+        }
+
+        let mut targets = std::collections::HashSet::new();
+        for v in &self.volumes {
+            let (source, target) = (v.source.trim(), v.target.trim());
+            if !is_valid_volume_source(source) {
+                return Err(format!(
+                    "origen de volumen no válido: «{source}» (usa una ruta absoluta del host o el nombre de un volumen)"
+                ));
+            }
+            if !is_valid_volume_target(target) {
+                return Err(format!("destino de volumen no válido: «{target}» (ruta absoluta del contenedor, p. ej. /data)"));
+            }
+            if !targets.insert(target) {
+                return Err(format!("destino de volumen repetido: {target}"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `podman run --detach` con las opciones elegidas. `--` separa la imagen de las opciones.
+pub fn run_command(opts: &RunOptions) -> PodmanCommand {
+    let mut args: Vec<String> = vec!["run".into(), "--detach".into()];
+    if let Some(name) = trimmed(&opts.name) {
+        args.extend(["--name".into(), name.into()]);
+    }
+    for p in &opts.ports {
+        args.extend(["--publish".into(), p.to_arg()]);
+    }
+    for e in &opts.env {
+        args.extend(["--env".into(), format!("{}={}", e.name.trim(), e.value)]);
+    }
+    for v in &opts.volumes {
+        let ro = if v.read_only { ":ro" } else { "" };
+        args.extend(["--volume".into(), format!("{}:{}{ro}", v.source.trim(), v.target.trim())]);
+    }
+    args.extend(["--".into(), opts.image.trim().into()]);
+    PodmanCommand { args }
+}
+
+/// ID del contenedor creado: la última línea no vacía de la salida de `podman run --detach`.
+pub fn parse_run_id(out: &str) -> Option<String> {
+    out.lines().map(str::trim).rfind(|l| !l.is_empty()).map(String::from)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn port(host_ip: Option<&str>, host_port: Option<u16>, container_port: u16, protocol: PortProtocol) -> PublishPort {
+        PublishPort { host_ip: host_ip.map(Into::into), host_port, container_port, protocol }
+    }
+
+    #[test]
+    fn run_minimal() {
+        let opts = RunOptions { image: " alpine:latest ".into(), name: Some(" ".into()), ..Default::default() };
+        assert_eq!(run_command(&opts).to_shell_string(Shell::Posix), "podman run --detach -- alpine:latest");
+    }
+
+    #[test]
+    fn run_full() {
+        let opts = RunOptions {
+            image: "docker.io/library/nginx".into(),
+            name: Some(" web ".into()),
+            ports: vec![port(None, Some(8080), 80, PortProtocol::Tcp), port(Some("127.0.0.1"), None, 53, PortProtocol::Udp)],
+            env: vec![
+                EnvVar { name: " TZ ".into(), value: "Europe/Madrid".into() },
+                EnvVar { name: "MSG".into(), value: "hola $USER".into() },
+            ],
+            volumes: vec![
+                VolumeMount { source: "/home/ana/web".into(), target: "/usr/share/nginx/html".into(), read_only: true },
+                VolumeMount { source: "datos".into(), target: "/data".into(), read_only: false },
+            ],
+        };
+        let cmd = run_command(&opts);
+        assert_eq!(
+            cmd.args,
+            [
+                "run", "--detach", "--name", "web", "--publish", "8080:80", "--publish", "127.0.0.1::53/udp", "--env",
+                "TZ=Europe/Madrid", "--env", "MSG=hola $USER", "--volume", "/home/ana/web:/usr/share/nginx/html:ro",
+                "--volume", "datos:/data", "--", "docker.io/library/nginx"
+            ]
+        );
+        assert_eq!(
+            cmd.to_shell_string(Shell::Posix),
+            "podman run --detach --name web --publish 8080:80 --publish 127.0.0.1::53/udp --env TZ=Europe/Madrid \
+             --env 'MSG=hola $USER' --volume /home/ana/web:/usr/share/nginx/html:ro --volume datos:/data -- docker.io/library/nginx"
+        );
+        assert!(opts.validate().is_ok());
+    }
+
+    #[test]
+    fn publish_formats() {
+        assert_eq!(port(None, None, 80, PortProtocol::Tcp).to_arg(), "80");
+        assert_eq!(port(Some(" "), Some(80), 80, PortProtocol::Sctp).to_arg(), "80:80/sctp");
+        assert_eq!(port(Some("0.0.0.0"), Some(443), 8443, PortProtocol::Tcp).to_arg(), "0.0.0.0:443:8443");
+        assert_eq!(port(Some("::1"), Some(8080), 80, PortProtocol::Tcp).to_arg(), "[::1]:8080:80");
+        assert_eq!(port(Some("::1"), None, 53, PortProtocol::Udp).to_arg(), "[::1]::53/udp");
+    }
+
+    #[test]
+    fn run_windows_volume() {
+        let opts = RunOptions {
+            image: "alpine".into(),
+            volumes: vec![VolumeMount { source: r"C:\Users\ana\web".into(), target: "/web".into(), read_only: false }],
+            ..Default::default()
+        };
+        assert!(opts.validate().is_ok());
+        assert_eq!(run_command(&opts).to_shell_string(Shell::PowerShell), r"podman run --detach --volume C:\Users\ana\web:/web -- alpine");
+    }
+
+    #[test]
+    fn run_validation() {
+        let base = || RunOptions { image: "alpine".into(), ..Default::default() };
+        assert!(base().validate().is_ok());
+        assert!(RunOptions::default().validate().is_err());
+        assert!(RunOptions { image: "al pine".into(), ..Default::default() }.validate().is_err());
+
+        let name = |n: &str| RunOptions { name: Some(n.into()), ..base() }.validate();
+        assert!(name("web-1.a_b").is_ok() && name("1web").is_ok() && name("").is_ok());
+        assert!(name("-web").is_err() && name("mi web").is_err() && name("web/1").is_err());
+
+        let ports = |p: Vec<PublishPort>| RunOptions { ports: p, ..base() }.validate();
+        assert!(ports(vec![port(None, None, 80, PortProtocol::Tcp), port(None, None, 80, PortProtocol::Tcp)]).is_ok());
+        assert!(ports(vec![port(None, Some(80), 80, PortProtocol::Tcp), port(None, Some(80), 80, PortProtocol::Udp)]).is_ok());
+        assert!(ports(vec![port(Some("127.0.0.1"), Some(80), 80, PortProtocol::Tcp), port(None, Some(80), 81, PortProtocol::Tcp)]).is_ok());
+        assert!(ports(vec![port(None, Some(80), 80, PortProtocol::Tcp), port(None, Some(80), 81, PortProtocol::Tcp)]).is_err());
+        assert!(ports(vec![port(None, None, 0, PortProtocol::Tcp)]).is_err());
+        assert!(ports(vec![port(None, Some(0), 80, PortProtocol::Tcp)]).is_err());
+        assert!(ports(vec![port(Some("localhost"), None, 80, PortProtocol::Tcp)]).is_err());
+
+        let env = |names: &[&str]| {
+            RunOptions { env: names.iter().map(|n| EnvVar { name: n.to_string(), value: "x".into() }).collect(), ..base() }.validate()
+        };
+        assert!(env(&["A", "a.b", "_X-1"]).is_ok());
+        assert!(env(&[""]).is_err() && env(&["A=B"]).is_err() && env(&["A B"]).is_err() && env(&["A", " A "]).is_err());
+
+        let vol = |s: &str, t: &str| {
+            RunOptions { volumes: vec![VolumeMount { source: s.into(), target: t.into(), read_only: false }], ..base() }.validate()
+        };
+        assert!(vol("/srv/data", "/data").is_ok() && vol("datos", "/data").is_ok() && vol("D:/data", "/data").is_ok());
+        assert!(vol("", "/data").is_err() && vol("./data", "/data").is_err() && vol("~/data", "/data").is_err());
+        assert!(vol("/a:b", "/data").is_err() && vol(r"C:\a:b", "/data").is_err());
+        assert!(vol("/srv", "data").is_err() && vol("/srv", "/data:ro").is_err() && vol("/srv", "").is_err());
+        let twice = RunOptions {
+            volumes: vec![
+                VolumeMount { source: "a".into(), target: "/data".into(), read_only: false },
+                VolumeMount { source: "b".into(), target: " /data".into(), read_only: true },
+            ],
+            ..base()
+        };
+        assert!(twice.validate().is_err());
+    }
+
+    #[test]
+    fn run_options_deserialize() {
+        let o: RunOptions = serde_json::from_str(
+            r#"{"image":"nginx","ports":[{"container_port":80,"protocol":"udp"}],"env":[{"name":"A"}],
+                "volumes":[{"source":"v","target":"/v"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(o.ports, [port(None, None, 80, PortProtocol::Udp)]);
+        assert_eq!(o.env, [EnvVar { name: "A".into(), value: "".into() }]);
+        assert!(!o.volumes[0].read_only && o.name.is_none());
+        assert_eq!(serde_json::from_str::<RunOptions>("{}").unwrap(), RunOptions::default());
+    }
+
+    #[test]
+    fn run_id() {
+        assert_eq!(parse_run_id("abc123\n").as_deref(), Some("abc123"));
+        assert_eq!(parse_run_id("Trying to pull…\nabc123\n\n").as_deref(), Some("abc123"));
+        assert_eq!(parse_run_id(" \n"), None);
+    }
 
     #[test]
     fn build_args() {

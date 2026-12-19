@@ -14,7 +14,7 @@ use tokio::task::JoinHandle;
 use crate::podman::cli::{build_command, spawn_error, CliBackend};
 use crate::podman::command::{
     image_build_command, image_history_command, image_prune_command, image_rm_command, image_inspect_command, inspect_command, kube_generate_command, logs_command,
-    search_command, stats_command, BuildOptions, ContainerAction,
+    run_command, search_command, stats_command, BuildOptions, ContainerAction, RunOptions,
 };
 use crate::podman::containerfile;
 use crate::podman::models::{ContainerSummary, ImageSummary, SearchResult, StatsSample, SystemInfo, VolumeSummary};
@@ -70,6 +70,12 @@ pub async fn prune_images(state: State<'_, AppState>, all: bool) -> Result<Vec<S
     state.backend.prune_images(all).await
 }
 
+/// Crea y arranca un contenedor (`podman run --detach`); devuelve su ID.
+#[tauri::command]
+pub async fn run_container(state: State<'_, AppState>, options: RunOptions) -> Result<String, PodmanError> {
+    state.backend.run_container(&options).await
+}
+
 #[tauri::command]
 pub async fn list_volumes(state: State<'_, AppState>) -> Result<Vec<VolumeSummary>, PodmanError> {
     state.backend.list_volumes().await
@@ -97,6 +103,7 @@ pub enum PreviewKind {
     ImageHistory,
     ImageRm { force: bool },
     ImagePrune { all: bool },
+    Run { options: RunOptions },
     Build {
         /// Containerfile guardado en disco; sin él se muestra `Containerfile`.
         file: Option<String>,
@@ -122,6 +129,7 @@ pub fn preview_command(kind: PreviewKind, target: Option<String>) -> String {
         PreviewKind::ImageHistory => image_history_command(&t).to_display_string(),
         PreviewKind::ImageRm { force } => image_rm_command(&t, force).to_display_string(),
         PreviewKind::ImagePrune { all } => image_prune_command(all).to_display_string(),
+        PreviewKind::Run { options } => run_command(&options).to_display_string(),
         PreviewKind::Build { file, context, options } => {
             let file = non_empty(file).unwrap_or_else(|| "Containerfile".into());
             let context = non_empty(context).unwrap_or_else(|| ".".into());

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { toast } from "vue-sonner";
-import { Eraser, Info, RotateCw, Trash2, TriangleAlert } from "@lucide/vue";
+import { Eraser, Info, Play, RotateCw, Trash2, TriangleAlert } from "@lucide/vue";
 import { errorMessage, listImages, pruneImages, removeImage } from "@/api/podman";
 import type { ImageSummary, PreviewKind } from "@/types/podman";
 import { bytes } from "@/lib/format";
@@ -159,6 +159,11 @@ async function confirmPrune() {
             <TableCell class="text-muted-foreground">{{ created(i) }}</TableCell>
             <TableCell class="text-right">
               <div class="inline-flex items-center gap-1">
+                <Button as-child variant="ghost" size="icon-sm" :title="`Ejecutar un contenedor de ${nameOf(i)}`">
+                  <RouterLink :to="{ name: 'run', query: { image: tagsOf(i)[0] ?? i.Id } }" :aria-label="`Ejecutar un contenedor de ${nameOf(i)}`">
+                    <Play />
+                  </RouterLink>
+                </Button>
                 <Button as-child variant="ghost" size="icon-sm" :title="`Ver resumen de ${nameOf(i)}`">
                   <RouterLink :to="{ name: 'image', params: { id: i.Id } }" :aria-label="`Ver resumen de ${nameOf(i)}`">
                     <Info />

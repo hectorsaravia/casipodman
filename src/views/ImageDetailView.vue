@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { ArrowLeft, RefreshCw } from "@lucide/vue";
+import { ArrowLeft, Play, RefreshCw } from "@lucide/vue";
 import { errorMessage, imageContainerfile, inspectImage } from "@/api/podman";
 import CodePanel from "@/components/CodePanel.vue";
 import { bytes } from "@/lib/format";
@@ -119,6 +119,9 @@ watch(id, load, { immediate: true });
         <p class="truncate font-mono text-xs text-muted-foreground">{{ id.replace(/^sha256:/, "").slice(0, 12) }}</p>
       </div>
       <Badge v-if="data?.Size != null" variant="secondary">{{ bytes(data.Size) }}</Badge>
+      <Button as-child variant="outline" size="sm" title="Crear y arrancar un contenedor de esta imagen">
+        <RouterLink :to="{ name: 'run', query: { image: data?.RepoTags?.[0] ?? id } }"><Play /> Ejecutar</RouterLink>
+      </Button>
       <Button variant="ghost" size="icon-sm" aria-label="Actualizar" :disabled="loading" @click="load">
         <RefreshCw :class="{ 'animate-spin': loading }" />
       </Button>

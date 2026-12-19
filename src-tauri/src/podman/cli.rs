@@ -7,7 +7,8 @@ use tokio::process::Command;
 
 use super::command::{
     image_history_command, image_inspect_command, image_prune_command, image_rm_command, images_command, inspect_command,
-    kube_generate_command, parse_pruned_ids, ps_command, search_command, volume_ls_command, ContainerAction, PodmanCommand,
+    kube_generate_command, parse_pruned_ids, parse_run_id, ps_command, run_command, search_command, volume_ls_command, ContainerAction,
+    PodmanCommand, RunOptions,
 };
 use super::containerfile::HistoryEntry;
 use super::models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
@@ -206,6 +207,12 @@ impl PodmanBackend for CliBackend {
 
     async fn prune_images(&self, all: bool) -> Result<Vec<String>, PodmanError> {
         Ok(parse_pruned_ids(&self.run(&image_prune_command(all)).await?))
+    }
+
+    async fn run_container(&self, opts: &RunOptions) -> Result<String, PodmanError> {
+        opts.validate().map_err(PodmanError::CommandFailed)?;
+        let out = self.run(&run_command(opts)).await?;
+        parse_run_id(&out).ok_or_else(|| PodmanError::Parse("podman run no devolvió el ID del contenedor".into()))
     }
 }
 
