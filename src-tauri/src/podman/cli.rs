@@ -6,8 +6,8 @@ use serde_json::value::RawValue;
 use tokio::process::Command;
 
 use super::command::{
-    image_history_command, image_inspect_command, image_prune_command, image_rm_command, inspect_command,
-    kube_generate_command, parse_pruned_ids, search_command, ContainerAction, PodmanCommand,
+    image_history_command, image_inspect_command, image_prune_command, image_rm_command, images_command, inspect_command,
+    kube_generate_command, parse_pruned_ids, ps_command, search_command, volume_ls_command, ContainerAction, PodmanCommand,
 };
 use super::containerfile::HistoryEntry;
 use super::models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
@@ -44,6 +44,16 @@ pub fn build_command(binary: &PathBuf, cmd: &PodmanCommand) -> Command {
     #[cfg(target_os = "linux")]
     clean_appimage_env(&mut c);
     c
+}
+
+/// Error al lanzar el proceso de podman: si no existe el ejecutable, `NotFound`
+/// (no "inicia la máquina", que confunde a quien no tiene podman instalado).
+pub fn spawn_error(e: std::io::Error) -> PodmanError {
+    if e.kind() == std::io::ErrorKind::NotFound {
+        PodmanError::NotFound
+    } else {
+        PodmanError::Unavailable(e.to_string())
+    }
 }
 
 /// Variables a las que el AppRun de un AppImage antepone rutas dentro de `$APPDIR`.
@@ -107,13 +117,7 @@ impl CliBackend {
     }
 
     async fn run(&self, cmd: &PodmanCommand) -> Result<String, PodmanError> {
-        let out = build_command(&self.binary, cmd).output().await.map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                PodmanError::NotFound
-            } else {
-                PodmanError::Unavailable(e.to_string())
-            }
-        })?;
+        let out = build_command(&self.binary, cmd).output().await.map_err(spawn_error)?;
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         } else {
@@ -122,11 +126,7 @@ impl CliBackend {
         }
     }
 
-    async fn run_json<T: serde::de::DeserializeOwned>(&self, args: &[&str]) -> Result<T, PodmanError> {
-        self.run_cmd_json(&PodmanCommand::new(args.iter().copied())).await
-    }
-
-    async fn run_cmd_json<T: serde::de::DeserializeOwned>(&self, cmd: &PodmanCommand) -> Result<T, PodmanError> {
+    async fn run_json<T: serde::de::DeserializeOwned>(&self, cmd: &PodmanCommand) -> Result<T, PodmanError> {
         let out = self.run(cmd).await?;
         let trimmed = out.trim();
         let text = if trimmed.is_empty() { "[]" } else { trimmed };
@@ -157,11 +157,7 @@ impl PodmanBackend for CliBackend {
     }
 
     async fn list_containers(&self, all: bool) -> Result<Vec<ContainerSummary>, PodmanError> {
-        if all {
-            self.run_json(&["ps", "-a", "--format", "json"]).await
-        } else {
-            self.run_json(&["ps", "--format", "json"]).await
-        }
+        self.run_json(&ps_command(all)).await
     }
 
     async fn container_action(&self, id: &str, action: ContainerAction) -> Result<(), PodmanError> {
@@ -169,19 +165,19 @@ impl PodmanBackend for CliBackend {
     }
 
     async fn list_images(&self) -> Result<Vec<ImageSummary>, PodmanError> {
-        self.run_json(&["images", "--format", "json"]).await
+        self.run_json(&images_command()).await
     }
 
     async fn list_volumes(&self) -> Result<Vec<VolumeSummary>, PodmanError> {
-        self.run_json(&["volume", "ls", "--format", "json"]).await
+        self.run_json(&volume_ls_command()).await
     }
 
     async fn search(&self, term: &str) -> Result<Vec<SearchResult>, PodmanError> {
-        self.run_cmd_json(&search_command(term)).await
+        self.run_json(&search_command(term)).await
     }
 
     async fn inspect_container(&self, id: &str) -> Result<Box<RawValue>, PodmanError> {
-        let items: Vec<Box<RawValue>> = self.run_cmd_json(&inspect_command(id)).await?;
+        let items: Vec<Box<RawValue>> = self.run_json(&inspect_command(id)).await?;
         items
             .into_iter()
             .next()
@@ -193,7 +189,7 @@ impl PodmanBackend for CliBackend {
     }
 
     async fn inspect_image(&self, id: &str) -> Result<Box<RawValue>, PodmanError> {
-        let items: Vec<Box<RawValue>> = self.run_cmd_json(&image_inspect_command(id)).await?;
+        let items: Vec<Box<RawValue>> = self.run_json(&image_inspect_command(id)).await?;
         items
             .into_iter()
             .next()
@@ -201,7 +197,7 @@ impl PodmanBackend for CliBackend {
     }
 
     async fn image_history(&self, id: &str) -> Result<Vec<HistoryEntry>, PodmanError> {
-        self.run_cmd_json(&image_history_command(id)).await
+        self.run_json(&image_history_command(id)).await
     }
 
     async fn remove_image(&self, id: &str, force: bool) -> Result<(), PodmanError> {
@@ -215,7 +211,15 @@ impl PodmanBackend for CliBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::strip_appdir;
+    use super::{spawn_error, strip_appdir};
+    use crate::podman::PodmanError;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn spawn_error_distinguishes_missing_binary() {
+        assert!(matches!(spawn_error(Error::from(ErrorKind::NotFound)), PodmanError::NotFound));
+        assert!(matches!(spawn_error(Error::from(ErrorKind::PermissionDenied)), PodmanError::Unavailable(_)));
+    }
 
     const APPDIR: &str = "/tmp/.mount_CasipoAbc";
 

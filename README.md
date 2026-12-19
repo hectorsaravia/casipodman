@@ -18,7 +18,7 @@ Hecho con Rust, Tauri 2, Vue 3 y TypeScript.
 - **Buscar** imágenes en los registros (`podman search`) y construir una nueva a partir de cualquiera de ellas.
 - **Archivos**: abrir y ver archivos YAML, Containerfile/Dockerfile o JSON del disco, y construir desde ellos.
 - **Construir** imágenes con `podman build`: etiqueta, carpeta de contexto, etapa final (`--target`, con las etapas del Containerfile como sugerencia), plataforma (`--platform`), argumentos `--build-arg` y opción `--no-cache`, con salida en vivo y opción de cancelar. El log se puede copiar o guardar en un archivo, y empieza con el comando exacto que se ejecutó. El Containerfile se puede guardar en disco (Ctrl+S) y el comando copiado apunta a ese archivo.
-- **Copiar el comando**: cada acción ofrece copiar el comando `podman` exacto que ejecuta la app, con los argumentos escapados para pegarlo tal cual en bash/zsh (Linux) o PowerShell (Windows): `$VAR`, comillas o espacios no se interpretan.
+- **Copiar el comando**: cada acción ofrece copiar el comando `podman` exacto que ejecuta la app, con los argumentos escapados para pegarlo tal cual en bash/zsh (Linux) o PowerShell (Windows): `$VAR`, comillas o espacios no se interpretan. En Windows usa PowerShell 7.3 o posterior: Windows PowerShell 5.1 quita las comillas dobles de dentro de los argumentos al pasarlos a `podman.exe`, así que los comandos que las llevan (p. ej. el de stats o un `--build-arg` con `"`) llegan cambiados.
 - Avisa si Podman no está instalado o si `podman machine` está detenida (Windows).
 
 ## Descargas
