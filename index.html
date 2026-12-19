@@ -5,6 +5,13 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Tauri + Vue + Typescript App</title>
+    <!-- Fondo del tema del sistema desde el primer pintado, antes de que cargue el CSS
+         (los mismos valores que --background en src/style.css). -->
+    <meta name="color-scheme" content="light dark" />
+    <style>
+      html { background: oklch(1 0 0); }
+      @media (prefers-color-scheme: dark) { html { background: oklch(0.145 0 0); } }
+    </style>
   </head>
 
   <body>

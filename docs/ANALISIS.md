@@ -12,9 +12,10 @@ Principio de diseño distintivo: **transparencia**. Cada acción de la UI muestr
 - Logs de contenedor con seguimiento en vivo.
 - Listar imágenes y volúmenes. Eliminar imágenes (con `--force` opcional) y limpiar las que no se usan (`podman image prune`, con `--all` opcional), siempre con confirmación.
 - Detectar y explicar fallos: Podman no instalado, `podman machine` detenida.
-- Crear contenedores desde un formulario (`podman run --detach`: imagen, nombre, puertos, variables de entorno y volúmenes).
 
-**Posteriores**: pods, redes, stats/CPU/RAM, eventos en streaming, exec/terminal, más opciones de `podman run` (comando, reinicio, red, límites), pull de imágenes, soporte compose/Quadlet, conexiones remotas.
+**Posteriores** (repartidos en las fases del roadmap, §8):
+- Hechos: stats de CPU, memoria, red y disco en vivo; crear contenedores desde un formulario (`podman run --detach`: imagen, nombre, puertos, variables de entorno y volúmenes).
+- Pendientes: pods, redes, eventos en streaming, exec/terminal, más opciones de `podman run` (comando, reinicio, red, límites), pull de imágenes, soporte compose/Quadlet, conexiones remotas.
 
 ## 3. Requisitos no funcionales
 - Multiplataforma: mismo código en Windows (podman machine sobre WSL/Hyper-V) y Linux (rootless nativo).
@@ -51,7 +52,7 @@ trait PodmanBackend ── CliBackend (MVP)  ·  RestBackend (futuro: socket/pip
 ## 6. Seguridad
 - Nunca se invoca shell; ids/nombres se pasan como argumentos separados (sin inyección).
 - Validación de acciones contra una lista cerrada (start/stop/restart/rm). Las opciones de `podman run` se validan en el backend (nombre, puertos, variables, rutas de volúmenes) y la imagen va tras `--`.
-- Capabilities de Tauri mínimas (solo `core:default`, opener y portapapeles escritura).
+- Capabilities de Tauri mínimas: `core:default`, `core:window:allow-show` (la ventana arranca oculta y la muestra el frontend), opener, escritura en el portapapeles y diálogos de abrir y guardar.
 - CSP actualmente `null` (plantilla): endurecer antes de publicar.
 
 ## 7. Riesgos
