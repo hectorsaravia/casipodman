@@ -14,7 +14,7 @@ Hecho con Rust, Tauri 2, Vue 3 y TypeScript.
   - *YAML*: Kubernetes generado con `podman kube generate` (si el contenedor está en un pod, se genera el del pod).
   - *Inspect*: el JSON completo, con búsqueda y plegado.
 - **Imágenes**: lista con tamaño y cuántos contenedores usan cada una; botón (i) para el detalle (resumen, Containerfile reconstruido a partir del historial e *inspect*), papelera para eliminarla (con opción de forzar) y **Limpiar** para `podman image prune` (con opción `--all`), ambos con confirmación.
-- **Ejecutar** contenedores (`podman run --detach`) desde un formulario: imagen, nombre, puertos (con los que expone la imagen ya sugeridos), variables de entorno y volúmenes (carpetas del host o volúmenes con nombre, opcionalmente de solo lectura). Se abre desde Contenedores, Imágenes, el detalle de una imagen o Buscar; si la imagen no está descargada, podman la descarga. Al crearlo se abren sus logs.
+- **Ejecutar** contenedores (`podman run --detach`) desde un formulario: imagen, nombre, puertos (con los que expone la imagen ya sugeridos), variables de entorno y volúmenes (carpetas del host, también de Windows como `C:\datos`, o volúmenes con nombre, opcionalmente de solo lectura; la ruta dentro del contenedor se puede escribir con `\` y se convierte a `/`). Se abre desde Contenedores, Imágenes, el detalle de una imagen o Buscar; si la imagen no está descargada, podman la descarga. Al crearlo se abren sus logs.
 - **Volúmenes**: lista.
 - **Buscar** imágenes en los registros (`podman search`) y ejecutar un contenedor o construir una imagen nueva a partir de cualquiera de ellas.
 - **Archivos**: abrir y ver archivos YAML, Containerfile/Dockerfile o JSON del disco, y construir desde ellos.

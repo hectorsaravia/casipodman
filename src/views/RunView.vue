@@ -65,19 +65,41 @@ const envErrors = computed(() =>
   }),
 );
 
-/** Ruta absoluta del host (POSIX o de Windows) o nombre de volumen. */
+// Rutas de volumen: lo mismo que `VolumeMount::source_path`/`target_path` y `RunOptions::validate`.
+const WIN_ABS_RE = /^[A-Za-z]:[\\/]/;
+/** Origen sin espacios ni el prefijo `\\?\` de las rutas largas de Windows. */
+function sourcePath(s: string) {
+  const t = s.trim();
+  return t.startsWith("\\\\?\\") && WIN_ABS_RE.test(t.slice(4)) ? t.slice(4) : t;
+}
+/** Destino dentro del contenedor (Linux): `\` → `/` y `/` inicial si falta. */
+function targetPath(t: string) {
+  const p = t.trim().replace(/\\/g, "/");
+  return !p || p.startsWith("/") ? p : `/${p}`;
+}
+/** Ruta absoluta del host (POSIX, o de Windows con letra de unidad) o nombre de volumen. */
 function sourceOk(s: string) {
   if (s.startsWith("/")) return !s.includes(":");
-  if (/^[A-Za-z]:[\\/]/.test(s)) return !s.slice(2).includes(":");
+  if (WIN_ABS_RE.test(s)) return !s.slice(2).includes(":");
   return NAME_RE.test(s);
 }
 const volumeErrors = computed(() =>
   form.volumes.map((v, i) => {
-    const [source, target] = [v.source.trim(), v.target.trim()];
+    const [source, target] = [sourcePath(v.source), targetPath(v.target)];
     if (!source && !target) return "";
-    if (!sourceOk(source)) return "Origen: una ruta absoluta del host o el nombre de un volumen";
-    if (!target.startsWith("/") || target.includes(":")) return "Destino: una ruta absoluta del contenedor (p. ej. /data)";
-    return form.volumes.findIndex((w) => w.target.trim() === target) !== i ? "Destino repetido" : "";
+    if (source.startsWith("\\\\")) return "Origen: podman no puede montar rutas de red ni de WSL; usa una carpeta local (C:\\…) o un volumen";
+    if (!sourceOk(source)) return "Origen: una ruta absoluta del host (p. ej. C:\\datos o /home/ana/datos) o el nombre de un volumen";
+    if (!target) return "Falta el destino: una ruta dentro del contenedor (p. ej. /data)";
+    if (target.includes(":")) return "Destino: es una ruta dentro del contenedor, que es Linux (p. ej. /data), no del host";
+    return form.volumes.findIndex((w) => targetPath(w.target) === target) !== i ? "Destino repetido" : "";
+  }),
+);
+/** Aviso cuando el destino escrito se normaliza (p. ej. `\data` → `/data`). */
+const targetHints = computed(() =>
+  form.volumes.map((v) => {
+    const typed = v.target.trim();
+    const path = targetPath(typed);
+    return typed && path !== typed ? `Se montará en ${path} (ruta del contenedor, con /)` : "";
   }),
 );
 
@@ -302,7 +324,7 @@ const selectClass =
             <Input
               v-model="v.source"
               class="h-8 flex-1 font-mono text-xs"
-              placeholder="Carpeta del host o nombre de volumen"
+              placeholder="Carpeta del host (C:\… o /…) o volumen"
               :disabled="running"
               :aria-invalid="!!volumeErrors[i]"
               :aria-label="`Origen del volumen ${i + 1}`"
@@ -324,6 +346,7 @@ const selectClass =
             <Button type="button" variant="ghost" size="icon" class="size-8" :aria-label="`Quitar volumen ${i + 1}`" :disabled="running" @click="form.volumes.splice(i, 1)"><X /></Button>
           </div>
           <span v-if="volumeErrors[i]" class="text-xs text-destructive">{{ volumeErrors[i] }}</span>
+          <span v-else-if="targetHints[i]" class="text-xs text-muted-foreground">{{ targetHints[i] }}</span>
         </div>
       </section>
 
