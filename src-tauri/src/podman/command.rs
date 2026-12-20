@@ -332,6 +332,25 @@ pub struct VolumeMount {
     pub read_only: bool,
 }
 
+impl VolumeMount {
+    /// Origen tal como se pasa a podman: sin espacios alrededor y sin el prefijo `\\?\` de las
+    /// rutas largas de Windows (`\\?\C:\…`), que podman quitaría igualmente.
+    pub fn source_path(&self) -> &str {
+        let s = self.source.trim();
+        match s.strip_prefix(r"\\?\") {
+            Some(rest) if is_windows_absolute(rest) => rest,
+            _ => s,
+        }
+    }
+
+    /// Destino dentro del contenedor, que siempre es Linux: `\` pasa a `/` y se añade la `/`
+    /// inicial que falte, para aceptar `\data` o `data` escritos con costumbre de Windows.
+    pub fn target_path(&self) -> String {
+        let t = self.target.trim().replace('\\', "/");
+        if t.is_empty() || t.starts_with('/') { t } else { format!("/{t}") }
+    }
+}
+
 /// Opciones de `podman run` que elige el usuario. El contenedor siempre se lanza con
 /// `--detach`: la app no se queda esperando a que termine y su salida se ve en los logs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -362,9 +381,15 @@ fn is_windows_absolute(path: &str) -> bool {
     b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
 }
 
-/// Origen de `--volume`: ruta absoluta del host (POSIX o con letra de unidad de Windows) sin
-/// más `:` que el de la unidad, o el nombre de un volumen. Las rutas relativas se rechazan
-/// porque dependerían de la carpeta desde la que se lanzó la app.
+/// Ruta de red o de WSL (`\\servidor\recurso`, `\\wsl.localhost\…`): podman en Windows no la
+/// puede montar ("unsupported UNC path").
+pub fn is_unc_path(path: &str) -> bool {
+    path.starts_with(r"\\")
+}
+
+/// Origen de `--volume`: ruta absoluta del host (POSIX, o de Windows con letra de unidad:
+/// `C:\…` o `C:/…`) sin más `:` que el de la unidad, o el nombre de un volumen. Las rutas
+/// relativas se rechazan porque dependerían de la carpeta desde la que se lanzó la app.
 pub fn is_valid_volume_source(source: &str) -> bool {
     if source.starts_with('/') {
         !source.contains(':')
@@ -375,7 +400,8 @@ pub fn is_valid_volume_source(source: &str) -> bool {
     }
 }
 
-/// Destino de `--volume`: ruta absoluta dentro del contenedor, sin `:`.
+/// Destino de `--volume` (ya normalizado con `VolumeMount::target_path`): ruta absoluta dentro
+/// del contenedor, sin `:` (una ruta de Windows como `C:\app` no vale: el contenedor es Linux).
 pub fn is_valid_volume_target(target: &str) -> bool {
     target.starts_with('/') && !target.contains(':')
 }
@@ -455,16 +481,30 @@ impl RunOptions {
 
         let mut targets = std::collections::HashSet::new();
         for v in &self.volumes {
-            let (source, target) = (v.source.trim(), v.target.trim());
-            if !is_valid_volume_source(source) {
+            let source = v.source_path();
+            if is_unc_path(source) {
                 return Err(format!(
-                    "origen de volumen no válido: «{source}» (usa una ruta absoluta del host o el nombre de un volumen)"
+                    "origen de volumen no válido: «{source}»: podman no puede montar rutas de red ni de WSL \
+                     (usa una carpeta local, p. ej. C:\\datos, o un volumen)"
                 ));
             }
-            if !is_valid_volume_target(target) {
-                return Err(format!("destino de volumen no válido: «{target}» (ruta absoluta del contenedor, p. ej. /data)"));
+            if !is_valid_volume_source(source) {
+                return Err(format!(
+                    "origen de volumen no válido: «{source}» (usa una ruta absoluta del host, p. ej. C:\\datos o \
+                     /home/ana/datos, o el nombre de un volumen)"
+                ));
             }
-            if !targets.insert(target) {
+            let target = v.target_path();
+            if target.is_empty() {
+                return Err(format!("falta el destino del volumen «{source}» (ruta dentro del contenedor, p. ej. /data)"));
+            }
+            if !is_valid_volume_target(&target) {
+                return Err(format!(
+                    "destino de volumen no válido: «{}»: es una ruta dentro del contenedor (Linux), p. ej. /data",
+                    v.target.trim()
+                ));
+            }
+            if !targets.insert(target.clone()) {
                 return Err(format!("destino de volumen repetido: {target}"));
             }
         }
@@ -486,7 +526,7 @@ pub fn run_command(opts: &RunOptions) -> PodmanCommand {
     }
     for v in &opts.volumes {
         let ro = if v.read_only { ":ro" } else { "" };
-        args.extend(["--volume".into(), format!("{}:{}{ro}", v.source.trim(), v.target.trim())]);
+        args.extend(["--volume".into(), format!("{}:{}{ro}", v.source_path(), v.target_path())]);
     }
     args.extend(["--".into(), opts.image.trim().into()]);
     PodmanCommand { args }
@@ -564,6 +604,28 @@ mod tests {
     }
 
     #[test]
+    fn run_volume_paths_normalized() {
+        let mount = |s: &str, t: &str| VolumeMount { source: s.into(), target: t.into(), read_only: false };
+        // Destino con costumbre de Windows: barras invertidas o sin `/` inicial.
+        assert_eq!(mount("a", r"\usr\share\html").target_path(), "/usr/share/html");
+        assert_eq!(mount("a", " data ").target_path(), "/data");
+        assert_eq!(mount("a", "/data").target_path(), "/data");
+        assert_eq!(mount("a", " ").target_path(), "");
+        // Prefijo de rutas largas de Windows.
+        assert_eq!(mount(r"\\?\C:\Users\ana", "/a").source_path(), r"C:\Users\ana");
+        assert_eq!(mount(r" C:\Users\ana ", "/a").source_path(), r"C:\Users\ana");
+        assert_eq!(mount(r"\\?\UNC\srv\x", "/a").source_path(), r"\\?\UNC\srv\x");
+
+        let opts = RunOptions {
+            image: "nginx".into(),
+            volumes: vec![mount(r"\\?\D:\web", r"usr\share\nginx\html")],
+            ..Default::default()
+        };
+        assert!(opts.validate().is_ok());
+        assert_eq!(run_command(&opts).args[2..4], ["--volume", r"D:\web:/usr/share/nginx/html"]);
+    }
+
+    #[test]
     fn run_validation() {
         let base = || RunOptions { image: "alpine".into(), ..Default::default() };
         assert!(base().validate().is_ok());
@@ -593,13 +655,23 @@ mod tests {
             RunOptions { volumes: vec![VolumeMount { source: s.into(), target: t.into(), read_only: false }], ..base() }.validate()
         };
         assert!(vol("/srv/data", "/data").is_ok() && vol("datos", "/data").is_ok() && vol("D:/data", "/data").is_ok());
+        assert!(vol(r"C:\Users\ana", "/data").is_ok() && vol("/c/Users/ana", "/data").is_ok());
+        assert!(vol(r"\\?\C:\Users\ana", "/data").is_ok());
         assert!(vol("", "/data").is_err() && vol("./data", "/data").is_err() && vol("~/data", "/data").is_err());
+        assert!(vol(r".\data", "/data").is_err() && vol(r"\Users\ana", "/data").is_err() && vol("C:", "/data").is_err());
         assert!(vol("/a:b", "/data").is_err() && vol(r"C:\a:b", "/data").is_err());
-        assert!(vol("/srv", "data").is_err() && vol("/srv", "/data:ro").is_err() && vol("/srv", "").is_err());
+        let unc = vol(r"\\wsl.localhost\Ubuntu\home", "/data").unwrap_err();
+        assert!(unc.contains("rutas de red"), "{unc}");
+        assert!(vol(r"\\servidor\compartida", "/data").is_err());
+        // El destino se normaliza: `data` y `\data` valen; `C:\app`, `:ro` o vacío, no.
+        assert!(vol("/srv", "data").is_ok() && vol("/srv", r"\data").is_ok());
+        assert!(vol("/srv", "/data:ro").is_err() && vol("/srv", "").is_err());
+        let win_target = vol("/srv", r"C:\app").unwrap_err();
+        assert!(win_target.contains("dentro del contenedor (Linux)"), "{win_target}");
         let twice = RunOptions {
             volumes: vec![
                 VolumeMount { source: "a".into(), target: "/data".into(), read_only: false },
-                VolumeMount { source: "b".into(), target: " /data".into(), read_only: true },
+                VolumeMount { source: "b".into(), target: r" \data".into(), read_only: true },
             ],
             ..base()
         };
