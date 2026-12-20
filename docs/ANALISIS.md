@@ -15,7 +15,7 @@ Principio de diseño distintivo: **transparencia**. Cada acción de la UI muestr
 
 **Posteriores** (repartidos en las fases del roadmap, §8):
 - Hechos: stats de CPU, memoria, red y disco en vivo; crear contenedores desde un formulario (`podman run --detach`: imagen, nombre, puertos, variables de entorno y volúmenes).
-- Pendientes: pods, redes, eventos en streaming, exec/terminal, más opciones de `podman run` (comando, reinicio, red, límites), pull de imágenes, soporte compose/Quadlet, conexiones remotas.
+- Pendientes: pods, redes, eventos en streaming, exec/terminal, más opciones de `podman run` (comando, reinicio, red, límites), pull de imágenes, soporte compose/Quadlet, conexiones remotas, servidor MCP para agentes de IA (§10).
 
 ## 3. Requisitos no funcionales
 - Multiplataforma: mismo código en Windows (podman machine sobre WSL/Hyper-V) y Linux (rootless nativo).
@@ -70,7 +70,32 @@ CliBackend (podman/cli.rs)
 3. **Fase 2**: pods, redes, stats, pull/rm de imágenes, estados vacíos y toasts. Hecho: stats, rm y prune de imágenes, toasts.
 4. **Fase 3**: eventos (`podman events`), crear contenedor, exec. Hecho: crear contenedor (`podman run --detach` con nombre, puertos, variables y volúmenes).
 5. **Fase 4**: empaquetado y CI hechos: releases en GitHub con NSIS/MSI, AppImage/deb/rpm; ver [RELEASES.md](RELEASES.md). Pendiente: CSP, firma en Windows y auto-actualizador.
+6. **Fase 5 (futuro)**: servidor MCP para que los agentes de IA usen Podman a través de Casipodman; diseño en §10.
 
 ## 9. Prerrequisitos de desarrollo
 - Rust (cargo ≥ 1.85, edición 2024), Node + **pnpm** (`corepack enable`; `tauri.conf.json` usa pnpm), WebView2 en Windows / webkit2gtk en Linux, Podman instalado (y `podman machine start` en Windows).
 - Arranque: `pnpm install` y `pnpm tauri dev`.
+
+## 10. Futuro: servidor MCP para agentes de IA
+Pendiente, sin implementar. Objetivo: que agentes como Claude Code, Claude Desktop o Cursor consulten y gestionen Podman a través de Casipodman, con las mismas validaciones y la misma transparencia que la interfaz: cada herramienta devuelve, junto al resultado, el comando `podman` exacto que ejecutó.
+
+**Referencia**: el cliente SQL [Tabularis](https://github.com/TabularisDB/tabularis), que se arranca como servidor MCP con `tabularis --mcp`, se configura en los agentes con un clic desde la app y retiene las escrituras hasta que se aprueban en la ventana (con tiempo de espera, modos por conexión y registro de auditoría).
+
+### Diseño propuesto
+- **Mismo ejecutable**: `casipodman --mcp` arranca solo el servidor MCP por stdio, sin ventana (`main.rs` mira los argumentos antes de lanzar Tauri). Viaja en los mismos instaladores, sin binario aparte. A comprobar: que la stdio funciona en Windows con un ejecutable de interfaz gráfica lanzado por el agente.
+- **Reutilizar `podman/`**: el módulo no depende de Tauri (`CliBackend`, `PodmanCommand`, validaciones, modelos), así que el servidor llama a los mismos métodos que los comandos Tauri. SDK candidato: `rmcp` (SDK oficial de MCP para Rust).
+- **Herramientas como lista cerrada**, separadas por si escriben o no:
+  - Lectura: listar contenedores, imágenes y volúmenes; *inspect* de contenedor e imagen; últimas líneas de logs; una muestra de stats; YAML de Kubernetes; Containerfile reconstruido; `podman search`.
+  - Escritura: start, stop, restart, eliminar contenedor; eliminar y limpiar imágenes; `run` y `build`. Marcadas como destructivas en MCP (`destructiveHint`).
+  - A diferencia de un cliente SQL, no hay que analizar texto libre para saber si algo escribe: lo decide la herramienta, lo que evita fallos como el de Tabularis v0.27.0, que ejecutaba sin aprobación un `SELECT` con efectos secundarios.
+- **Configurar con un clic**: una vista "MCP" que escriba la configuración de Claude Code, Claude Desktop o Cursor con la ruta real del ejecutable, y muestre el JSON o el comando para hacerlo a mano.
+
+### Fases
+1. **Solo lectura**: `casipodman --mcp` con las herramientas de lectura y la vista de configuración. Sin riesgo para el sistema.
+2. **Escrituras con aprobación**: las herramientas de escritura quedan retenidas hasta que se aprueban en la ventana de Casipodman, que muestra el comando `podman` exacto. Si la app no está abierta o nadie responde a tiempo, la llamada falla. Modos: solo lectura (por defecto), aprobar escrituras o sin aprobación. Registro de auditoría de cada comando ejecutado desde MCP.
+
+### Decisiones abiertas
+- Canal entre el proceso MCP y la ventana para las aprobaciones (archivo de pendientes, socket local o *named pipe*), con su comportamiento en Windows y Linux.
+- Tiempo de espera de una aprobación y dónde se guarda el registro de auditoría.
+- Seguridad de `run`: un volumen da acceso a carpetas del host; valorar limitar los orígenes permitidos o pedir siempre aprobación aunque el modo sea "sin aprobación".
+- Límites de salida (líneas de logs, tamaño del JSON de *inspect*) para no saturar el contexto del agente.
