@@ -17,7 +17,7 @@ Guía para agentes de código (Claude Code, Codex, Copilot, etc.) y personas que
 
 | Capa | Tecnología |
 |---|---|
-| Backend | Rust (edición 2024, cargo ≥ 1.85), Tauri 2, tokio, serde, thiserror, async-trait |
+| Backend | Rust (edición 2024, cargo ≥ 1.85), Tauri 2, tokio, serde, thiserror |
 | Frontend | Vue 3 (`<script setup>`), TypeScript, Vite, vue-router (historial con hash) |
 | UI | shadcn-vue (estilo `reka-nova`, sobre reka-ui), Tailwind CSS v4, iconos `@lucide/vue`, toasts con vue-sonner |
 | Código y gráficas | CodeMirror 6 (JSON, YAML, Containerfile), uPlot para las gráficas de stats |
@@ -41,8 +41,8 @@ src/                         Frontend (Vue + TS)
 src-tauri/                   Backend (Rust + Tauri)
   src/lib.rs                 Builder de Tauri, plugins y registro de comandos (generate_handler!)
   src/commands.rs            Comandos Tauri expuestos al frontend y tareas en segundo plano
-  src/podman/mod.rs          `PodmanError` y el trait `PodmanBackend`
-  src/podman/cli.rs          `CliBackend`: ejecuta el binario `podman`
+  src/podman/mod.rs          `PodmanError`
+  src/podman/cli.rs          `CliBackend`: ejecuta el binario `podman` (un método por operación)
   src/podman/command.rs      `PodmanCommand` y constructores de cada comando podman
   src/podman/models.rs       Modelos deserializados del JSON de podman (+ tests con muestras)
   src/podman/containerfile.rs Reconstrucción del Containerfile desde `podman image history`
@@ -62,11 +62,12 @@ docs/RELEASES.md             Cómo publicar una versión
 ```
 Vue (views/components) ──► src/api/podman.ts ──invoke / listen / Channel──► commands.rs
                                                                                │
-                                                     trait PodmanBackend ── CliBackend
+                                                                         CliBackend
                                                                                │
                                           `podman … --format json` (proceso hijo, args en vector, sin shell)
 ```
 
+- **Solo CLI**: la app habla con Podman únicamente ejecutando el binario `podman`; no hay backend REST (socket o pipe de libpod) ni un trait para cambiar de backend. Lo que aportaría la API REST se cubre con comandos (`podman events`, `podman exec`, `--connection`), que además se pueden copiar.
 - **`PodmanCommand` es la única fuente de verdad**: la misma estructura se ejecuta y se muestra al usuario para copiarla (`to_display_string`). Cada acción nueva debe construir su comando en `podman/command.rs` y, si se muestra en la UI, exponerse en `preview_command` para que lo copiado sea exactamente lo que corre la app. `to_display_string` escapa cada argumento con `Shell::native()`: comillas simples POSIX en Linux; en Windows, PowerShell (comillas dobles si no hay `$`, `` ` `` ni `"`, que también sirven en cmd.exe; si no, simples). Windows PowerShell 5.1 pierde las `"` internas al llamar a `podman.exe` y no hay escapado que valga también para 7.3+, así que el README pide PowerShell 7.3+. En los tests usa `to_shell_string(Shell::Posix | Shell::PowerShell)` para que no dependan de la plataforma.
 - **Nunca se usa shell**: ids, nombres y rutas van como argumentos separados.
 - **Procesos hijos** se crean con `cli::build_command`, que en Windows añade `CREATE_NO_WINDOW` y en Linux limpia las variables que inyecta el AppImage (`LD_LIBRARY_PATH`, etc.). No crees `Command` de podman por otra vía.
@@ -87,7 +88,7 @@ Vue (views/components) ──► src/api/podman.ts ──invoke / listen / Chann
 
 Para añadir uno:
 1. Construye el `PodmanCommand` en `podman/command.rs` (con test de los argumentos).
-2. Si consulta datos, añádelo al trait `PodmanBackend` e impleméntalo en `CliBackend`; modelos nuevos en `models.rs` con un test usando una muestra real de JSON.
+2. Si consulta datos, añádelo como método de `CliBackend` (`podman/cli.rs`); modelos nuevos en `models.rs` con un test usando una muestra real de JSON.
 3. Expón el `#[tauri::command]` en `commands.rs` y regístralo en `generate_handler!` de `lib.rs`.
 4. Añade el wrapper en `src/api/podman.ts` y los tipos en `src/types/podman.ts`.
 5. Si necesita un permiso nuevo de Tauri, añádelo en `capabilities/default.json` (mantenlo mínimo).

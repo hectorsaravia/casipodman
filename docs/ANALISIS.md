@@ -20,7 +20,7 @@ Principio de diseño distintivo: **transparencia**. Cada acción de la UI muestr
 ## 3. Requisitos no funcionales
 - Multiplataforma: mismo código en Windows (podman machine sobre WSL/Hyper-V) y Linux (rootless nativo).
 - Sin ventanas de consola parpadeando en Windows (`CREATE_NO_WINDOW`).
-- Refresco barato (poll de 3–5 s); a futuro, eventos de Podman.
+- Refresco barato (poll de 3–5 s); a futuro, eventos de Podman (`podman events`).
 - Tolerancia a cambios de formato JSON entre versiones (campos opcionales con `serde(default)`).
 
 ## 4. Arquitectura
@@ -29,10 +29,11 @@ Vue (views/components)
    │ invoke / listen (Tauri IPC)
 Comandos Tauri (commands.rs)
    │
-trait PodmanBackend ── CliBackend (MVP)  ·  RestBackend (futuro: socket/pipe libpod)
+CliBackend (podman/cli.rs)
    │
 `podman ... --format json`  (proceso hijo, args como vector, sin shell)
 ```
+- **Solo CLI**: Podman se usa únicamente a través de su binario. Se descartó un backend REST (socket o pipe de libpod): todo lo que hace la app tiene que poder copiarse como comando, y lo que aportaría la API (eventos, exec, conexiones remotas) existe también en la CLI (`podman events`, `podman exec`, `--connection`).
 - **`PodmanCommand`** es la fuente única de verdad: la misma estructura se ejecuta y se muestra al usuario, así el comando copiado es exactamente el que corre la app. Los argumentos se escapan para la terminal de cada plataforma (comillas simples en bash/zsh; en PowerShell, dobles si no hay nada que expandir y simples si hay `$`, `` ` `` o `"`).
 - Logs: tarea tokio por contenedor que lee stdout/stderr línea a línea y emite eventos `logs://<id>`; cancelable.
 
@@ -67,7 +68,7 @@ trait PodmanBackend ── CliBackend (MVP)  ·  RestBackend (futuro: socket/pip
 1. **Fase 0** (hecha): scaffold Tauri+Vue.
 2. **Fase 1 (MVP)**: backend CLI, contenedores, acciones con copia de comando, logs, imágenes/volúmenes.
 3. **Fase 2**: pods, redes, stats, pull/rm de imágenes, estados vacíos y toasts. Hecho: stats, rm y prune de imágenes, toasts.
-4. **Fase 3**: backend REST con eventos, crear contenedor, exec. Hecho: crear contenedor (`podman run --detach` con nombre, puertos, variables y volúmenes).
+4. **Fase 3**: eventos (`podman events`), crear contenedor, exec. Hecho: crear contenedor (`podman run --detach` con nombre, puertos, variables y volúmenes).
 5. **Fase 4**: empaquetado y CI hechos: releases en GitHub con NSIS/MSI, AppImage/deb/rpm; ver [RELEASES.md](RELEASES.md). Pendiente: CSP, firma en Windows y auto-actualizador.
 
 ## 9. Prerrequisitos de desarrollo

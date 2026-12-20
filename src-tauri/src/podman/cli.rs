@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::process::Stdio;
 
-use async_trait::async_trait;
 use serde_json::value::RawValue;
 use tokio::process::Command;
 
@@ -12,7 +11,7 @@ use super::command::{
 };
 use super::containerfile::HistoryEntry;
 use super::models::{ContainerSummary, ImageSummary, SearchResult, SystemInfo, VolumeSummary};
-use super::{PodmanBackend, PodmanError};
+use super::PodmanError;
 
 pub struct CliBackend {
     binary: PathBuf,
@@ -141,13 +140,13 @@ impl Default for CliBackend {
     }
 }
 
-#[async_trait]
-impl PodmanBackend for CliBackend {
-    async fn system_info(&self) -> Result<SystemInfo, PodmanError> {
+/// Operaciones de la app: cada una ejecuta un `podman …` construido en `command.rs`.
+impl CliBackend {
+    /// Versión de podman; además comprueba que el servicio (o la `podman machine`) responde.
+    pub async fn system_info(&self) -> Result<SystemInfo, PodmanError> {
         let out = self
             .run(&PodmanCommand::new(["version", "--format", "{{.Client.Version}}"]))
             .await?;
-        // Comprueba además que el servicio/máquina responde.
         self.run(&PodmanCommand::new(["info", "--format", "{{.Version.Version}}"]))
             .await
             .map_err(|e| match e {
@@ -157,27 +156,28 @@ impl PodmanBackend for CliBackend {
         Ok(SystemInfo { version: out.trim().to_string() })
     }
 
-    async fn list_containers(&self, all: bool) -> Result<Vec<ContainerSummary>, PodmanError> {
+    pub async fn list_containers(&self, all: bool) -> Result<Vec<ContainerSummary>, PodmanError> {
         self.run_json(&ps_command(all)).await
     }
 
-    async fn container_action(&self, id: &str, action: ContainerAction) -> Result<(), PodmanError> {
+    pub async fn container_action(&self, id: &str, action: ContainerAction) -> Result<(), PodmanError> {
         self.run(&action.command(id)).await.map(|_| ())
     }
 
-    async fn list_images(&self) -> Result<Vec<ImageSummary>, PodmanError> {
+    pub async fn list_images(&self) -> Result<Vec<ImageSummary>, PodmanError> {
         self.run_json(&images_command()).await
     }
 
-    async fn list_volumes(&self) -> Result<Vec<VolumeSummary>, PodmanError> {
+    pub async fn list_volumes(&self) -> Result<Vec<VolumeSummary>, PodmanError> {
         self.run_json(&volume_ls_command()).await
     }
 
-    async fn search(&self, term: &str) -> Result<Vec<SearchResult>, PodmanError> {
+    pub async fn search(&self, term: &str) -> Result<Vec<SearchResult>, PodmanError> {
         self.run_json(&search_command(term)).await
     }
 
-    async fn inspect_container(&self, id: &str) -> Result<Box<RawValue>, PodmanError> {
+    /// JSON de `inspect` sin reinterpretar, para conservar el orden de las claves.
+    pub async fn inspect_container(&self, id: &str) -> Result<Box<RawValue>, PodmanError> {
         let items: Vec<Box<RawValue>> = self.run_json(&inspect_command(id)).await?;
         items
             .into_iter()
@@ -185,11 +185,12 @@ impl PodmanBackend for CliBackend {
             .ok_or_else(|| PodmanError::CommandFailed(format!("no existe el contenedor {id}")))
     }
 
-    async fn kube_generate(&self, id: &str) -> Result<String, PodmanError> {
+    pub async fn kube_generate(&self, id: &str) -> Result<String, PodmanError> {
         self.run(&kube_generate_command(id)).await
     }
 
-    async fn inspect_image(&self, id: &str) -> Result<Box<RawValue>, PodmanError> {
+    /// JSON de `podman image inspect` sin reinterpretar.
+    pub async fn inspect_image(&self, id: &str) -> Result<Box<RawValue>, PodmanError> {
         let items: Vec<Box<RawValue>> = self.run_json(&image_inspect_command(id)).await?;
         items
             .into_iter()
@@ -197,19 +198,21 @@ impl PodmanBackend for CliBackend {
             .ok_or_else(|| PodmanError::CommandFailed(format!("no existe la imagen {id}")))
     }
 
-    async fn image_history(&self, id: &str) -> Result<Vec<HistoryEntry>, PodmanError> {
+    pub async fn image_history(&self, id: &str) -> Result<Vec<HistoryEntry>, PodmanError> {
         self.run_json(&image_history_command(id)).await
     }
 
-    async fn remove_image(&self, id: &str, force: bool) -> Result<(), PodmanError> {
+    pub async fn remove_image(&self, id: &str, force: bool) -> Result<(), PodmanError> {
         self.run(&image_rm_command(id, force)).await.map(|_| ())
     }
 
-    async fn prune_images(&self, all: bool) -> Result<Vec<String>, PodmanError> {
+    /// Devuelve los IDs de las imágenes eliminadas.
+    pub async fn prune_images(&self, all: bool) -> Result<Vec<String>, PodmanError> {
         Ok(parse_pruned_ids(&self.run(&image_prune_command(all)).await?))
     }
 
-    async fn run_container(&self, opts: &RunOptions) -> Result<String, PodmanError> {
+    /// Crea y arranca un contenedor (`podman run --detach`); devuelve su ID.
+    pub async fn run_container(&self, opts: &RunOptions) -> Result<String, PodmanError> {
         opts.validate().map_err(PodmanError::CommandFailed)?;
         let out = self.run(&run_command(opts)).await?;
         parse_run_id(&out).ok_or_else(|| PodmanError::Parse("podman run no devolvió el ID del contenedor".into()))
