@@ -18,7 +18,7 @@ use crate::podman::command::{
 };
 use crate::podman::containerfile;
 use crate::podman::models::{ContainerSummary, ImageSummary, SearchResult, StatsSample, SystemInfo, VolumeSummary};
-use crate::podman::{PodmanBackend, PodmanError};
+use crate::podman::PodmanError;
 
 pub struct AppState {
     pub backend: Arc<CliBackend>,
